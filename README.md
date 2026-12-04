@@ -1,5 +1,4 @@
-![PocketGuru Social Preview]
-(pocketguru-social-preview.png)
+![PocketGuru Social Preview](pocketguru-social-preview.png)
 # PocketGuru 🎓
 *A tutor in every student's pocket, with or without internet.*
 
