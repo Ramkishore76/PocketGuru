@@ -1,0 +1,14 @@
+# Git ignore rules for Python, Node.js, environment files, SQLite databases, and build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+*.db
+*.sqlite
+*.sqlite3
+node_modules/
+dist/
+build/
+.DS_Store

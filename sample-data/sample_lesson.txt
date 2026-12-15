@@ -1,0 +1,13 @@
+# Short Class 10 Science sample lesson for testing PocketGuru extraction, summary, and quiz modules.
+
+Chapter: Chemical Reactions and Equations (Class 10 Science)
+
+A chemical reaction occurs when one or more substances (reactants) are transformed into new substances (products) with different properties. Signs of a chemical reaction include change in state, change in color, evolution of a gas, and change in temperature.
+
+According to the Law of Conservation of Mass, mass can neither be created nor destroyed in a chemical reaction. Therefore, a chemical equation must be balanced so that the number of atoms of each element is equal on both the reactant and product sides.
+
+Types of Chemical Reactions:
+1. Combination Reaction: Two or more reactants combine to form a single product (e.g., 2H2 + O2 -> 2H2O).
+2. Decomposition Reaction: A single reactant breaks down into simpler products upon heating, light, or electricity.
+3. Displacement Reaction: A more reactive element displaces a less reactive element from its compound.
+4. Oxidation and Reduction (Redox): Oxidation is the gain of oxygen or loss of hydrogen; reduction is the loss of oxygen or gain of hydrogen.

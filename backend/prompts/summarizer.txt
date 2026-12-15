@@ -1,0 +1,1 @@
+﻿# Prompt template for generating structured lesson summaries.
