@@ -1,1 +1,1 @@
-﻿// IndexedDB storage helpers for offline lessons, summaries, and quizzes.
+// IndexedDB storage helpers for offline lessons, summaries, and quizzes.

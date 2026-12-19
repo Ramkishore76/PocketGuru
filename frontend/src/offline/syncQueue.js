@@ -1,1 +1,1 @@
-﻿// Offline queue for pending doubts and quiz progress synchronization.
+// Offline queue for pending doubts and quiz progress synchronization.

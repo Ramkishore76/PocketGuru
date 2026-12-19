@@ -1,1 +1,1 @@
-﻿// Custom React hook tracking browser online/offline connectivity.
+// Custom React hook tracking browser online/offline connectivity.

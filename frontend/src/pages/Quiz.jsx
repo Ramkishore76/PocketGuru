@@ -1,1 +1,1 @@
-﻿// Interactive quiz page supporting offline attempt mode.
+// Interactive quiz page supporting offline attempt mode.

@@ -1,1 +1,1 @@
-﻿// Dashboard page displaying overall progress, streaks, and lessons.
+// Dashboard page displaying overall progress, streaks, and lessons.

@@ -1,1 +1,1 @@
-﻿// Quiz results page showing score analysis and study suggestions.
+// Quiz results page showing score analysis and study suggestions.

@@ -1,1 +1,1 @@
-﻿// Banner displaying personalized motivational messages and streaks.
+// Banner displaying personalized motivational messages and streaks.

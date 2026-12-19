@@ -1,1 +1,1 @@
-﻿// Visual chart displaying weak, improving, and strong topic mastery.
+// Visual chart displaying weak, improving, and strong topic mastery.

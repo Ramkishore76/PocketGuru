@@ -1,1 +1,1 @@
-﻿// Displays earned learning badges and milestone achievements.
+// Displays earned learning badges and milestone achievements.
