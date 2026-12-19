@@ -240,3 +240,67 @@ def get_quiz(quiz_id: int) -> dict[str, Any] | None:
         "questions": questions,
         "created_at": str(row["created_at"]),
     }
+
+
+def save_attempt(
+    quiz_id: int,
+    lesson_id: int,
+    answers: dict[str, int],
+    score: float,
+    total_questions: int,
+    topic_scores: dict[str, Any],
+) -> dict[str, Any]:
+    """Persist a graded quiz attempt with topic scores and return ID and timestamp."""
+    init_db()
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO attempts (
+                quiz_id, lesson_id, answers_json, score, total_questions, topic_breakdown_json
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                quiz_id,
+                lesson_id,
+                json.dumps(answers),
+                score,
+                total_questions,
+                json.dumps(topic_scores),
+            ),
+        )
+        attempt_id = int(cursor.lastrowid)
+        row = conn.execute(
+            "SELECT created_at FROM attempts WHERE id = ?",
+            (attempt_id,),
+        ).fetchone()
+    return {
+        "attempt_id": attempt_id,
+        "date": str(row["created_at"]) if row else "",
+    }
+
+
+def list_attempts_for_lesson(lesson_id: int) -> list[dict[str, Any]]:
+    """Return all quiz attempts for a lesson ordered chronologically."""
+    init_db()
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, quiz_id, score, total_questions, topic_breakdown_json, created_at
+            FROM attempts
+            WHERE lesson_id = ?
+            ORDER BY created_at ASC, id ASC
+            """,
+            (lesson_id,),
+        ).fetchall()
+    return [
+        {
+            "attempt_id": row["id"],
+            "quiz_id": row["quiz_id"],
+            "score": float(row["score"]),
+            "total_questions": row["total_questions"],
+            "topic_scores": json.loads(row["topic_breakdown_json"] or "{}"),
+            "date": str(row["created_at"]),
+        }
+        for row in rows
+    ]

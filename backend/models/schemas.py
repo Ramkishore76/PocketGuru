@@ -154,3 +154,76 @@ class QuizResponse(BaseModel):
     topics: list[str]
     questions: list[QuizQuestionItem]
     created_at: str
+
+
+class QuizSubmitRequest(BaseModel):
+    """Request body containing student answers keyed by question ID."""
+
+    answers: dict[str, int] = Field(default_factory=dict)
+
+    @field_validator("answers")
+    @classmethod
+    def validate_answers(cls, answers: dict[str, int]) -> dict[str, int]:
+        """Ensure question IDs are positive integers and option indices are 0..3."""
+        for q_id, opt_idx in answers.items():
+            if not str(q_id).isdigit() or int(q_id) < 1:
+                raise ValueError(f"Invalid question ID: {q_id}")
+            if not (0 <= opt_idx <= 3):
+                raise ValueError(f"Invalid option index {opt_idx} for question {q_id}")
+        return {str(k): int(v) for k, v in answers.items()}
+
+
+class TopicAnalysisItem(BaseModel):
+    """Per-topic score percentage, mastery classification, and next-step suggestion."""
+
+    score: float
+    correct: int
+    total: int
+    status: Literal["weak", "improving", "strong"]
+    suggestion: str
+
+
+class QuestionReviewItem(BaseModel):
+    """Per-question grading review with explanation provided for wrong answers."""
+
+    question_id: int
+    topic: str
+    question: str
+    selected_index: int | None
+    correct_index: int
+    is_correct: bool
+    explanation: str | None = None
+
+
+class QuizSubmitResponse(BaseModel):
+    """Response returned after grading and storing a quiz attempt."""
+
+    attempt_id: int
+    quiz_id: int
+    lesson_id: int
+    score: float
+    correct_count: int
+    total_questions: int
+    topic_scores: dict[str, TopicAnalysisItem]
+    question_review: list[QuestionReviewItem]
+    date: str
+
+
+class AttemptProgressItem(BaseModel):
+    """Single historical quiz attempt entry for tracking topic progress over time."""
+
+    attempt_id: int
+    quiz_id: int
+    score: float
+    total_questions: int
+    topic_scores: dict[str, TopicAnalysisItem]
+    date: str
+
+
+class LessonProgressResponse(BaseModel):
+    """Progress history across all quiz attempts for a lesson."""
+
+    lesson_id: int
+    lesson_title: str
+    total_attempts: int
+    attempts: list[AttemptProgressItem]
