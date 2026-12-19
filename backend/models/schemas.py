@@ -16,6 +16,7 @@ class HealthResponse(BaseModel):
 
     status: str
     app: str
+    database: bool = True
 
 
 class ErrorResponse(BaseModel):

@@ -1,4 +1,4 @@
-﻿"""FastAPI application entrypoint, CORS configuration, and router registration."""
+﻿"""FastAPI application entrypoint, CORS configuration, pool lifespan, and router registration."""
 
 from contextlib import asynccontextmanager
 from typing import AsyncIterator
@@ -13,9 +13,13 @@ from routers import analysis, dashboard, doubts, encouragement, lessons, quiz, s
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-    """Initialize SQLite tables when the application starts."""
+    """Open the PostgreSQL ConnectionPool and initialize schema on startup, then close on shutdown."""
+    database.open_pool()
     database.init_db()
-    yield
+    try:
+        yield
+    finally:
+        database.close_pool()
 
 
 app = FastAPI(
@@ -36,8 +40,13 @@ app.add_middleware(
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])
 def health_check() -> HealthResponse:
-    """Return basic service health status."""
-    return HealthResponse(status="ok", app="PocketGuru API")
+    """Check API and PostgreSQL database connectivity via SELECT 1."""
+    db_ok = database.health_check()
+    return HealthResponse(
+        status="ok" if db_ok else "degraded",
+        app="PocketGuru API",
+        database=db_ok,
+    )
 
 
 for router_module in (
