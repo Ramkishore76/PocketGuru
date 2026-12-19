@@ -227,3 +227,118 @@ class LessonProgressResponse(BaseModel):
     lesson_title: str
     total_attempts: int
     attempts: list[AttemptProgressItem]
+
+
+class DoubtRequest(BaseModel):
+    """Request body for asking a lesson doubt at normal or simpler level."""
+
+    question: str = Field(..., min_length=1, max_length=1000)
+    level: Literal["normal", "simpler"] = "normal"
+
+    @field_validator("question")
+    @classmethod
+    def strip_question(cls, value: str) -> str:
+        """Trim surrounding whitespace and reject blank questions."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("question must not be empty")
+        return cleaned
+
+
+class DoubtLLMOutput(LLMResponseBase):
+    """Validated JSON structure returned by Gemini for a student doubt."""
+
+    explanation: str = Field(..., min_length=1)
+    example: str = Field(..., min_length=1)
+    check_question: str = Field(..., min_length=1)
+
+    @field_validator("explanation", "example", "check_question")
+    @classmethod
+    def strip_non_empty(cls, value: str) -> str:
+        """Trim whitespace and reject blank text fields."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field must not be empty")
+        return cleaned
+
+
+class DoubtResponse(BaseModel):
+    """API response returned after answering and storing a student doubt."""
+
+    doubt_id: int
+    lesson_id: int
+    question: str
+    level: Literal["normal", "simpler"]
+    explanation: str
+    example: str
+    check_question: str
+    helpful: bool | None = None
+    created_at: str
+
+
+class DoubtFeedbackRequest(BaseModel):
+    """Request body for marking whether a doubt answer was helpful."""
+
+    helpful: bool
+
+
+class DoubtFeedbackResponse(BaseModel):
+    """API response confirming recorded helpfulness feedback for a doubt."""
+
+    doubt_id: int
+    helpful: bool
+    message: str
+
+
+class SuggestedDoubtsLLMOutput(LLMResponseBase):
+    """Validated JSON structure containing 3 suggested student doubts."""
+
+    suggested_doubts: list[str] = Field(..., min_length=3, max_length=3)
+
+    @field_validator("suggested_doubts")
+    @classmethod
+    def clean_doubts(cls, items: list[str]) -> list[str]:
+        """Strip whitespace and ensure all 3 suggested questions are non-empty."""
+        cleaned = [item.strip() for item in items if item and item.strip()]
+        if len(cleaned) != 3:
+            raise ValueError("Exactly 3 non-empty suggested doubts are required")
+        return cleaned
+
+
+class SuggestedDoubtsResponse(BaseModel):
+    """API response returning 3 likely doubts prioritized by weak topics."""
+
+    lesson_id: int
+    prioritized_topics: list[str]
+    suggested_doubts: list[str]
+
+
+class LessonFAQItem(LLMResponseBase):
+    """Single offline FAQ question-and-answer pair for a lesson."""
+
+    question: str = Field(..., min_length=1)
+    answer: str = Field(..., min_length=1)
+    example: str = Field(..., min_length=1)
+
+    @field_validator("question", "answer", "example")
+    @classmethod
+    def strip_faq_fields(cls, value: str) -> str:
+        """Trim whitespace and reject blank FAQ fields."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("FAQ field must not be empty")
+        return cleaned
+
+
+class LessonFAQLLMOutput(LLMResponseBase):
+    """Validated JSON structure containing 5 common FAQ items for a lesson."""
+
+    faqs: list[LessonFAQItem] = Field(..., min_length=5, max_length=5)
+
+
+class LessonFAQResponse(BaseModel):
+    """API response returning cached or newly generated 5-item lesson FAQ."""
+
+    lesson_id: int
+    cached: bool
+    faqs: list[LessonFAQItem]

@@ -86,11 +86,27 @@ def init_db() -> None:
                 answer TEXT NOT NULL,
                 simpler_answer TEXT,
                 mode TEXT NOT NULL DEFAULT 'normal',
+                helpful INTEGER,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE SET NULL
             );
+
+            CREATE TABLE IF NOT EXISTS lesson_faqs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lesson_id INTEGER NOT NULL UNIQUE,
+                faq_json TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+            );
             """
         )
+        # Ensure existing databases created before Module 5 receive the helpful column.
+        cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(doubts)").fetchall()
+        }
+        if "helpful" not in cols:
+            conn.execute("ALTER TABLE doubts ADD COLUMN helpful INTEGER")
 
 
 def save_lesson(
@@ -304,3 +320,115 @@ def list_attempts_for_lesson(lesson_id: int) -> list[dict[str, Any]]:
         }
         for row in rows
     ]
+
+
+def save_doubt(
+    lesson_id: int,
+    question: str,
+    answer_data: dict[str, Any],
+    mode: str = "normal",
+) -> dict[str, Any]:
+    """Persist a student doubt and structured answer, returning ID and timestamp."""
+    init_db()
+    serialized = json.dumps(answer_data)
+    simpler_val = serialized if mode == "simpler" else None
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO doubts (lesson_id, question, answer, simpler_answer, mode)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (lesson_id, question, serialized, simpler_val, mode),
+        )
+        doubt_id = int(cursor.lastrowid)
+        row = conn.execute(
+            "SELECT created_at FROM doubts WHERE id = ?",
+            (doubt_id,),
+        ).fetchone()
+    return {
+        "doubt_id": doubt_id,
+        "created_at": str(row["created_at"]) if row else "",
+    }
+
+
+def get_latest_doubt_for_question(lesson_id: int, question: str) -> str | None:
+    """Return the latest stored answer JSON for a question in a lesson, if any."""
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT answer
+            FROM doubts
+            WHERE lesson_id = ? AND LOWER(TRIM(question)) = LOWER(TRIM(?))
+            ORDER BY id DESC
+            LIMIT 1
+            """,
+            (lesson_id, question),
+        ).fetchone()
+    return str(row["answer"]) if row else None
+
+
+def get_doubt(doubt_id: int) -> dict[str, Any] | None:
+    """Return a stored doubt record by ID, or None if not found."""
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT id, lesson_id, question, answer, mode, helpful, created_at
+            FROM doubts
+            WHERE id = ?
+            """,
+            (doubt_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    helpful_val = row["helpful"]
+    return {
+        "doubt_id": row["id"],
+        "lesson_id": row["lesson_id"],
+        "question": row["question"],
+        "answer": json.loads(row["answer"]),
+        "mode": row["mode"],
+        "helpful": None if helpful_val is None else bool(helpful_val),
+        "created_at": str(row["created_at"]),
+    }
+
+
+def update_doubt_feedback(doubt_id: int, helpful: bool) -> bool:
+    """Record helpful (True/False) feedback on a stored doubt. Returns False if missing."""
+    init_db()
+    with get_connection() as conn:
+        cursor = conn.execute(
+            "UPDATE doubts SET helpful = ? WHERE id = ?",
+            (1 if helpful else 0, doubt_id),
+        )
+        return cursor.rowcount > 0
+
+
+def get_lesson_faq(lesson_id: int) -> list[dict[str, Any]] | None:
+    """Return cached 5-item common doubts FAQ for a lesson, or None if not cached."""
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT faq_json FROM lesson_faqs WHERE lesson_id = ?",
+            (lesson_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return json.loads(row["faq_json"])
+
+
+def save_lesson_faq(lesson_id: int, faqs: list[dict[str, Any]]) -> None:
+    """Store or update the 5-item common doubts FAQ for offline reuse."""
+    init_db()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO lesson_faqs (lesson_id, faq_json)
+            VALUES (?, ?)
+            ON CONFLICT(lesson_id) DO UPDATE SET
+                faq_json = excluded.faq_json,
+                created_at = CURRENT_TIMESTAMP
+            """,
+            (lesson_id, json.dumps(faqs)),
+        )
