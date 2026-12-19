@@ -1,6 +1,8 @@
 ﻿"""Pydantic request and response schemas for PocketGuru API endpoints."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class LLMResponseBase(BaseModel):
@@ -53,3 +55,40 @@ class LessonDetailResponse(BaseModel):
     chunks: list[str]
     chunk_count: int
     created_at: str
+
+
+class SummaryLLMOutput(LLMResponseBase):
+    """Validated JSON structure returned by Gemini for lesson summarization."""
+
+    summary: str = Field(..., min_length=1)
+    key_terms: list[str] = Field(..., min_length=1, max_length=8)
+    main_points: list[str] = Field(..., min_length=5, max_length=5)
+
+    @field_validator("summary")
+    @classmethod
+    def strip_summary(cls, value: str) -> str:
+        """Trim surrounding whitespace from the summary text."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("summary must not be empty")
+        return cleaned
+
+    @field_validator("key_terms", "main_points")
+    @classmethod
+    def clean_string_list(cls, items: list[str]) -> list[str]:
+        """Strip whitespace and reject blank entries in list fields."""
+        cleaned = [item.strip() for item in items if item and item.strip()]
+        if len(cleaned) != len(items):
+            raise ValueError("List items must not be empty")
+        return cleaned
+
+
+class SummaryResponse(BaseModel):
+    """API response returned by POST /lessons/{lesson_id}/summarize."""
+
+    lesson_id: int
+    length: Literal["short", "detailed"]
+    cached: bool
+    summary: str
+    key_terms: list[str]
+    main_points: list[str]

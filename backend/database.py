@@ -159,3 +159,40 @@ def get_lesson(lesson_id: int) -> dict[str, Any] | None:
         "chunk_count": row["chunk_count"],
         "created_at": str(row["created_at"]),
     }
+
+
+def get_summary(lesson_id: int, length: str) -> dict[str, Any] | None:
+    """Return a cached summary for a lesson and length, or None if not cached."""
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT summary_json
+            FROM summaries
+            WHERE lesson_id = ? AND length = ?
+            """,
+            (lesson_id, length),
+        ).fetchone()
+    if row is None:
+        return None
+    return json.loads(row["summary_json"])
+
+
+def save_summary(
+    lesson_id: int,
+    length: str,
+    summary_data: dict[str, Any],
+) -> None:
+    """Cache or update a generated summary in SQLite for offline reuse."""
+    init_db()
+    with get_connection() as conn:
+        conn.execute(
+            """
+            INSERT INTO summaries (lesson_id, length, summary_json)
+            VALUES (?, ?, ?)
+            ON CONFLICT(lesson_id, length) DO UPDATE SET
+                summary_json = excluded.summary_json,
+                created_at = CURRENT_TIMESTAMP
+            """,
+            (lesson_id, length, json.dumps(summary_data)),
+        )
