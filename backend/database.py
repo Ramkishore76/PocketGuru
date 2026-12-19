@@ -432,3 +432,17 @@ def save_lesson_faq(lesson_id: int, faqs: list[dict[str, Any]]) -> None:
             """,
             (lesson_id, json.dumps(faqs)),
         )
+
+
+def list_all_attempt_timestamps() -> list[str]:
+    """Return all quiz attempt timestamps across lessons ordered chronologically."""
+    init_db()
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT created_at
+            FROM attempts
+            ORDER BY created_at ASC, id ASC
+            """
+        ).fetchall()
+    return [str(row["created_at"]) for row in rows]

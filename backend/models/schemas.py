@@ -342,3 +342,29 @@ class LessonFAQResponse(BaseModel):
     lesson_id: int
     cached: bool
     faqs: list[LessonFAQItem]
+
+
+class EncouragementLLMOutput(LLMResponseBase):
+    """Validated JSON structure returned by Gemini for student encouragement."""
+
+    message: str = Field(..., min_length=1)
+
+    @field_validator("message")
+    @classmethod
+    def validate_encouragement_message(cls, value: str) -> str:
+        """Trim whitespace and ensure the encouragement message is non-empty."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Encouragement message must not be empty")
+        return cleaned
+
+
+class EncouragementResponse(BaseModel):
+    """API response containing rule-based progress feedback, streaks, badges, and message."""
+
+    lesson_id: int
+    message: str
+    rule_messages: list[str]
+    streak_days: int
+    badges: list[str]
+    source: Literal["llm", "rule_based"]
