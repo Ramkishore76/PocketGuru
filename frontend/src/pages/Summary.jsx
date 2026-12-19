@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { summarizeLesson } from "../api/client";
 
 // Page 1 (Summary view): displays short or detailed summary, key terms, and 5 main points.
-export default function Summary({ lesson, onBack }) {
+export default function Summary({ lesson, onBack, onStartQuiz }) {
   const [length, setLength] = useState("short");
   const [summaryData, setSummaryData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -128,6 +128,18 @@ export default function Summary({ lesson, onBack }) {
               ))}
             </ol>
           </section>
+
+          {onStartQuiz && (
+            <div className="card">
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => onStartQuiz(lesson)}
+              >
+                Take Practice Quiz
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>
