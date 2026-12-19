@@ -196,3 +196,47 @@ def save_summary(
             """,
             (lesson_id, length, json.dumps(summary_data)),
         )
+
+
+def save_quiz(
+    lesson_id: int,
+    questions: list[dict[str, Any]],
+    difficulty: str = "mixed",
+) -> int:
+    """Persist a generated quiz in SQLite and return the new quiz ID."""
+    init_db()
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO quizzes (lesson_id, difficulty, questions_json)
+            VALUES (?, ?, ?)
+            """,
+            (lesson_id, difficulty, json.dumps(questions)),
+        )
+        return int(cursor.lastrowid)
+
+
+def get_quiz(quiz_id: int) -> dict[str, Any] | None:
+    """Return a saved quiz by ID with parsed questions, or None if not found."""
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT id, lesson_id, difficulty, questions_json, created_at
+            FROM quizzes
+            WHERE id = ?
+            """,
+            (quiz_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    questions = json.loads(row["questions_json"])
+    topics = list(dict.fromkeys(q["topic"] for q in questions))
+    return {
+        "quiz_id": row["id"],
+        "lesson_id": row["lesson_id"],
+        "num_questions": len(questions),
+        "topics": topics,
+        "questions": questions,
+        "created_at": str(row["created_at"]),
+    }

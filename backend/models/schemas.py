@@ -92,3 +92,65 @@ class SummaryResponse(BaseModel):
     summary: str
     key_terms: list[str]
     main_points: list[str]
+
+
+class QuizQuestionItem(LLMResponseBase):
+    """Single validated multiple-choice quiz question."""
+
+    id: int = Field(..., ge=1)
+    topic: str = Field(..., min_length=1, max_length=60)
+    question: str = Field(..., min_length=1)
+    options: list[str] = Field(..., min_length=4, max_length=4)
+    correct_index: int = Field(..., ge=0, le=3)
+    explanation: str = Field(..., min_length=1)
+    difficulty: Literal["easy", "medium", "hard"]
+
+    @field_validator("topic", "question", "explanation")
+    @classmethod
+    def strip_required_text(cls, value: str) -> str:
+        """Trim surrounding whitespace and reject blank strings."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field must not be empty")
+        return cleaned
+
+    @field_validator("options")
+    @classmethod
+    def validate_four_options(cls, options: list[str]) -> list[str]:
+        """Ensure all 4 answer options are non-empty strings."""
+        cleaned = [opt.strip() for opt in options if opt and opt.strip()]
+        if len(cleaned) != 4:
+            raise ValueError("Each question must have exactly 4 non-empty options")
+        return cleaned
+
+
+class QuizLLMOutput(LLMResponseBase):
+    """Validated JSON structure returned by Gemini for quiz generation."""
+
+    questions: list[QuizQuestionItem] = Field(..., min_length=1)
+
+    @field_validator("questions")
+    @classmethod
+    def reject_duplicate_questions(
+        cls,
+        questions: list[QuizQuestionItem],
+    ) -> list[QuizQuestionItem]:
+        """Reject quizzes that contain duplicate question prompts."""
+        seen: set[str] = set()
+        for q in questions:
+            normalized = " ".join(q.question.lower().split())
+            if normalized in seen:
+                raise ValueError(f"Duplicate question detected: {q.question}")
+            seen.add(normalized)
+        return questions
+
+
+class QuizResponse(BaseModel):
+    """API response returned when generating or fetching a stored quiz."""
+
+    quiz_id: int
+    lesson_id: int
+    num_questions: int
+    topics: list[str]
+    questions: list[QuizQuestionItem]
+    created_at: str
