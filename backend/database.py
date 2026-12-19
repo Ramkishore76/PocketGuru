@@ -1,1 +1,161 @@
-﻿# SQLite database connection management and table initialization.
+﻿"""SQLite database connection management, schema initialization, and lesson CRUD."""
+
+from contextlib import contextmanager
+import json
+from pathlib import Path
+import sqlite3
+from typing import Any, Iterator
+
+import config
+
+
+def _get_db_path() -> Path:
+    """Return the active SQLite database path."""
+    return Path(config.DATABASE_PATH)
+
+
+@contextmanager
+def get_connection() -> Iterator[sqlite3.Connection]:
+    """Yield a SQLite connection with row factory and foreign keys enabled."""
+    db_path = _get_db_path()
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(db_path))
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON;")
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def init_db() -> None:
+    """Create all core SQLite tables if they do not already exist."""
+    with get_connection() as conn:
+        conn.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS lessons (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                source_type TEXT NOT NULL,
+                content TEXT NOT NULL,
+                chunks_json TEXT NOT NULL,
+                chunk_count INTEGER NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS summaries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lesson_id INTEGER NOT NULL,
+                length TEXT NOT NULL DEFAULT 'short',
+                summary_json TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE,
+                UNIQUE (lesson_id, length)
+            );
+
+            CREATE TABLE IF NOT EXISTS quizzes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lesson_id INTEGER NOT NULL,
+                difficulty TEXT NOT NULL DEFAULT 'medium',
+                questions_json TEXT NOT NULL,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS attempts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                quiz_id INTEGER NOT NULL,
+                lesson_id INTEGER NOT NULL,
+                answers_json TEXT NOT NULL,
+                score REAL NOT NULL,
+                total_questions INTEGER NOT NULL,
+                topic_breakdown_json TEXT,
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE,
+                FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS doubts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lesson_id INTEGER,
+                question TEXT NOT NULL,
+                answer TEXT NOT NULL,
+                simpler_answer TEXT,
+                mode TEXT NOT NULL DEFAULT 'normal',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (lesson_id) REFERENCES lessons(id) ON DELETE SET NULL
+            );
+            """
+        )
+
+
+def save_lesson(
+    title: str,
+    source_type: str,
+    content: str,
+    chunks: list[str],
+) -> int:
+    """Persist a processed lesson and its chunks, returning the new lesson ID."""
+    init_db()
+    with get_connection() as conn:
+        cursor = conn.execute(
+            """
+            INSERT INTO lessons (title, source_type, content, chunks_json, chunk_count)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (title, source_type, content, json.dumps(chunks), len(chunks)),
+        )
+        return int(cursor.lastrowid)
+
+
+def list_lessons() -> list[dict[str, Any]]:
+    """Return all saved lessons ordered from newest to oldest."""
+    init_db()
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT id, title, source_type, content, chunk_count, created_at
+            FROM lessons
+            ORDER BY id DESC
+            """
+        ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "title": row["title"],
+            "source_type": row["source_type"],
+            "chunk_count": row["chunk_count"],
+            "preview": row["content"][:300],
+            "created_at": str(row["created_at"]),
+        }
+        for row in rows
+    ]
+
+
+def get_lesson(lesson_id: int) -> dict[str, Any] | None:
+    """Return a single lesson with parsed chunks, or None if not found."""
+    init_db()
+    with get_connection() as conn:
+        row = conn.execute(
+            """
+            SELECT id, title, source_type, content, chunks_json, chunk_count, created_at
+            FROM lessons
+            WHERE id = ?
+            """,
+            (lesson_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "source_type": row["source_type"],
+        "content": row["content"],
+        "chunks": json.loads(row["chunks_json"]),
+        "chunk_count": row["chunk_count"],
+        "created_at": str(row["created_at"]),
+    }
