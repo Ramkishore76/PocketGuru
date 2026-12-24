@@ -1,11 +1,7 @@
-﻿"""Text extraction service for PDFs (PyMuPDF), images (pytesseract), and text files."""
+﻿"""Text extraction service for PDFs (PyMuPDF or pypdf fallback), images (pytesseract), and text files."""
 
 import io
 from pathlib import Path
-
-import pymupdf
-from PIL import Image, UnidentifiedImageError
-import pytesseract
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg"}
 TEXT_EXTENSIONS = {".txt", ".md"}
@@ -27,22 +23,52 @@ def _decode_text_bytes(data: bytes) -> str:
 
 
 def extract_from_pdf(data: bytes) -> str:
-    """Extract text content from all pages of a PDF byte buffer via PyMuPDF."""
+    """Extract text content from all pages of a PDF byte buffer via PyMuPDF or pypdf."""
     try:
-        doc = pymupdf.open(stream=data, filetype="pdf")
-    except Exception as exc:
-        raise ExtractionError(f"Could not open PDF file: {exc}") from exc
+        import pymupdf  # type: ignore[import-not-found]
+    except ImportError:
+        pymupdf = None
+
+    if pymupdf is not None:
+        try:
+            doc = pymupdf.open(stream=data, filetype="pdf")
+        except Exception as exc:
+            raise ExtractionError(f"Could not open PDF file: {exc}") from exc
+
+        try:
+            pages = [page.get_text("text") for page in doc]
+        finally:
+            doc.close()
+
+        return "\n\n".join(page for page in pages if page and page.strip())
 
     try:
-        pages = [page.get_text("text") for page in doc]
-    finally:
-        doc.close()
+        from pypdf import PdfReader  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise ExtractionError(
+            "PDF extraction library is not installed on this server."
+        ) from exc
+
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        pages = [(page.extract_text() or "") for page in reader.pages]
+    except Exception as exc:
+        raise ExtractionError(f"Could not open PDF file: {exc}") from exc
 
     return "\n\n".join(page for page in pages if page and page.strip())
 
 
 def extract_from_image(data: bytes) -> str:
     """Extract text from an image byte buffer using Pillow and pytesseract OCR."""
+    try:
+        from PIL import Image, UnidentifiedImageError
+        import pytesseract
+    except ImportError as exc:
+        raise ExtractionError(
+            "Tesseract OCR is not installed in this deployment environment. "
+            "Please upload a PDF or paste text instead."
+        ) from exc
+
     try:
         with Image.open(io.BytesIO(data)) as image:
             rgb_image = image.convert("RGB")
@@ -59,20 +85,22 @@ def extract_from_image(data: bytes) -> str:
     return text
 
 
-def extract_text(filename: str | None, data: bytes) -> tuple[str, str]:
-    """Extract text from a PDF, image, or text payload and return (text, source_type)."""
+def extract_text(filename: str, data: bytes) -> tuple[str, str]:
+    """Dispatch extraction by file extension and return (raw_text, source_type)."""
     if not data:
         raise ExtractionError("Uploaded file is empty.")
 
-    ext = Path(filename or "pasted.txt").suffix.lower()
-
+    ext = Path(filename or "").suffix.lower()
     if ext in PDF_EXTENSIONS:
-        return extract_from_pdf(data), "pdf"
+        text = extract_from_pdf(data)
+        return text, "pdf"
     if ext in IMAGE_EXTENSIONS:
-        return extract_from_image(data), "image"
-    if ext in TEXT_EXTENSIONS or not ext:
-        return _decode_text_bytes(data), "text"
+        text = extract_from_image(data)
+        return text, "image"
+    if ext in TEXT_EXTENSIONS:
+        text = _decode_text_bytes(data)
+        return text, "text"
 
     raise ExtractionError(
-        f"Unsupported file type '{ext}'. Upload a PDF, PNG/JPG image, or TXT file."
+        f"Unsupported file type '{ext or 'unknown'}'. Upload a PDF, PNG/JPG image, or TXT file."
     )
