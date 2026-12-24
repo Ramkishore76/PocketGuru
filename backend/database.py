@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from datetime import date, timedelta
+import os
 import re
 from typing import Any, Iterator
 import uuid
@@ -15,6 +16,7 @@ import config
 
 _pool: ConnectionPool | None = None
 _CREDENTIAL_URI_RE = re.compile(r"postgres(?:ql)?://[^\s'\"]+", re.IGNORECASE)
+_IS_SERVERLESS = bool(os.getenv("VERCEL") or os.getenv("AWS_LAMBDA_FUNCTION_NAME"))
 
 
 class DatabaseError(RuntimeError):
@@ -23,7 +25,14 @@ class DatabaseError(RuntimeError):
 
 def _sanitize_error(exc: Exception) -> str:
     """Return a safe error message with any connection URI credentials redacted."""
-    return _CREDENTIAL_URI_RE.sub("postgresql://[REDACTED]", str(exc))
+    msg = _CREDENTIAL_URI_RE.sub("postgresql://[REDACTED]", str(exc))
+    if "Cannot assign requested address" in msg and "5432" in msg:
+        return (
+            "Cannot reach Supabase over IPv6 from Vercel Serverless. "
+            "Switch DATABASE_URL in Vercel Environment Variables to your Supabase "
+            "IPv4 Session Pooler (port 5432) or Transaction Pooler (port 6543) URI."
+        )
+    return msg
 
 
 def open_pool() -> ConnectionPool:
@@ -35,10 +44,15 @@ def open_pool() -> ConnectionPool:
         conninfo = config.get_database_url()
         pool = ConnectionPool(
             conninfo=conninfo,
-            min_size=1,
-            max_size=5,
+            min_size=0 if _IS_SERVERLESS else 1,
+            max_size=2 if _IS_SERVERLESS else 5,
+            timeout=10.0,
             open=False,
-            kwargs={"row_factory": dict_row, "prepare_threshold": None},
+            kwargs={
+                "row_factory": dict_row,
+                "prepare_threshold": None,
+                "connect_timeout": 5,
+            },
         )
         pool.open()
         _pool = pool
@@ -73,8 +87,6 @@ def get_connection() -> Iterator[psycopg.Connection[dict[str, Any]]]:
                 raise
     except DatabaseError:
         raise
-    except psycopg.Error as exc:
-        raise DatabaseError(f"Database operation failed: {_sanitize_error(exc)}") from exc
     except Exception as exc:
         raise DatabaseError(f"Unexpected database error: {_sanitize_error(exc)}") from exc
 
