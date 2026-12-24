@@ -35,25 +35,31 @@ self.addEventListener("activate", (event) => {
 function isDynamicPrivateApiRequest(url) {
   return (
     url.pathname.startsWith("/auth") ||
+    url.pathname.startsWith("/api/auth") ||
     url.pathname.startsWith("/students") ||
-    url.pathname === "/health"
+    url.pathname.startsWith("/api/students") ||
+    url.pathname === "/health" ||
+    url.pathname === "/api/health"
   );
 }
 
 function isCacheableApiRequest(request, url) {
+  const path = url.pathname.startsWith("/api/")
+    ? url.pathname.slice(4)
+    : url.pathname;
   if (request.method === "GET") {
     return (
-      url.pathname === "/lessons" ||
-      /^\/lessons\/\d+$/.test(url.pathname) ||
-      /^\/lessons\/\d+\/quiz$/.test(url.pathname) ||
-      /^\/lessons\/\d+\/offline-bundle$/.test(url.pathname) ||
-      /^\/lessons\/\d+\/faq$/.test(url.pathname) ||
-      /^\/lessons\/\d+\/progress$/.test(url.pathname) ||
-      /^\/quizzes\/\d+$/.test(url.pathname)
+      path === "/lessons" ||
+      /^\/lessons\/\d+$/.test(path) ||
+      /^\/lessons\/\d+\/quiz$/.test(path) ||
+      /^\/lessons\/\d+\/offline-bundle$/.test(path) ||
+      /^\/lessons\/\d+\/faq$/.test(path) ||
+      /^\/lessons\/\d+\/progress$/.test(path) ||
+      /^\/quizzes\/\d+$/.test(path)
     );
   }
   if (request.method === "POST") {
-    return /^\/lessons\/\d+\/summarize$/.test(url.pathname);
+    return /^\/lessons\/\d+\/summarize$/.test(path);
   }
   return false;
 }
