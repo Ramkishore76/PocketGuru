@@ -53,6 +53,7 @@ def answer_doubt(
     lesson_id: int,
     question: str,
     level: str = "normal",
+    student_id: int | None = None,
 ) -> dict[str, Any]:
     """Answer a student's doubt strictly from lesson content and persist it in SQLite."""
     if level not in ("normal", "simpler"):
@@ -84,7 +85,16 @@ def answer_doubt(
         question=question.strip(),
         answer_data=llm_data,
         mode=level,
+        student_id=student_id,
     )
+
+    if student_id is not None:
+        database.record_student_activity(
+            student_id=student_id,
+            activity_type="doubt_asked",
+            lesson_id=lesson_id,
+            details={"question": question.strip(), "level": level},
+        )
 
     return {
         "doubt_id": saved["doubt_id"],
@@ -111,9 +121,12 @@ def record_doubt_feedback(doubt_id: int, helpful: bool) -> dict[str, Any]:
     }
 
 
-def _extract_prioritized_topics(lesson_id: int) -> list[str]:
+def _extract_prioritized_topics(
+    lesson_id: int,
+    student_id: int | None = None,
+) -> list[str]:
     """Return weak topics first, then improving topics, from the latest quiz attempt."""
-    attempts = database.list_attempts_for_lesson(lesson_id)
+    attempts = database.list_attempts_for_lesson(lesson_id, student_id=student_id)
     if not attempts:
         return []
     latest_topics = attempts[-1].get("topic_scores", {})
@@ -136,13 +149,16 @@ def _extract_prioritized_topics(lesson_id: int) -> list[str]:
     return [topic for _, topic in weak + improving]
 
 
-def get_suggested_doubts(lesson_id: int) -> dict[str, Any]:
+def get_suggested_doubts(
+    lesson_id: int,
+    student_id: int | None = None,
+) -> dict[str, Any]:
     """Generate 3 likely student doubts, prioritizing weak topics from the latest attempt."""
     lesson = database.get_lesson(lesson_id)
     if lesson is None:
         raise LessonNotFoundError(f"Lesson {lesson_id} not found.")
 
-    prioritized_topics = _extract_prioritized_topics(lesson_id)
+    prioritized_topics = _extract_prioritized_topics(lesson_id, student_id=student_id)
     if prioritized_topics:
         weak_topics_instruction = (
             "Prioritize questions about the student's weak or improving topics "

@@ -1,5 +1,6 @@
-﻿"""Lesson summarization service with chunk merging and SQLite caching."""
+"""Lesson summarization service with fast single-pass, parallel chunk merge, and DB caching."""
 
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 import json
 from typing import Any
@@ -14,9 +15,13 @@ LENGTH_WORD_LIMITS: dict[str, int] = {
     "detailed": 300,
 }
 
+# Gemini Flash handles large inputs in a single request much faster than N+1 serial calls.
+FAST_SINGLE_PASS_CHARS = 18000
+PARALLEL_CHUNK_WORKERS = 4
+
 
 class LessonNotFoundError(LookupError):
-    """Raised when the requested lesson ID does not exist in SQLite."""
+    """Raised when the requested lesson ID does not exist in PostgreSQL."""
 
 
 @lru_cache(maxsize=1)
@@ -57,42 +62,51 @@ def _build_prompt(task_instruction: str, length: str, max_words: int, content: s
     )
 
 
+def _summarize_single_chunk(index: int, total: int, chunk: str) -> dict[str, Any]:
+    """Summarize one chunk of a very large lesson."""
+    chunk_prompt = _build_prompt(
+        task_instruction=(
+            f"Summarize part {index} of {total} of a longer lesson "
+            "without leaving out key concepts."
+        ),
+        length="detailed",
+        max_words=LENGTH_WORD_LIMITS["detailed"],
+        content=chunk,
+    )
+    chunk_raw = ask_json(chunk_prompt, schema=SummaryLLMOutput)
+    return _normalize_summary_payload(chunk_raw, LENGTH_WORD_LIMITS["detailed"])
+
+
 def summarize_chunks(chunks: list[str], length: str = "short") -> dict[str, Any]:
-    """Summarize one or more lesson chunks, merging multi-chunk summaries into one."""
+    """Summarize lesson chunks in one fast pass (or parallel chunk merge for huge lessons)."""
     if length not in LENGTH_WORD_LIMITS:
         raise ValueError("length must be 'short' or 'detailed'.")
     if not chunks:
         raise ValueError("Lesson has no content chunks to summarize.")
 
     target_words = LENGTH_WORD_LIMITS[length]
+    combined = "\n\n".join(chunks).strip()
 
-    if len(chunks) == 1:
+    if len(chunks) == 1 or len(combined) <= FAST_SINGLE_PASS_CHARS:
         prompt = _build_prompt(
             task_instruction="Summarize this lesson clearly for a school student.",
             length=length,
             max_words=target_words,
-            content=chunks[0],
+            content=combined,
         )
         raw = ask_json(prompt, schema=SummaryLLMOutput)
         return _normalize_summary_payload(raw, target_words)
 
-    chunk_summaries: list[dict[str, Any]] = []
-    for index, chunk in enumerate(chunks, start=1):
-        chunk_prompt = _build_prompt(
-            task_instruction=(
-                f"Summarize part {index} of {len(chunks)} of a longer lesson "
-                "without leaving out key concepts."
-            ),
-            length="detailed",
-            max_words=LENGTH_WORD_LIMITS["detailed"],
-            content=chunk,
-        )
-        chunk_raw = ask_json(chunk_prompt, schema=SummaryLLMOutput)
-        chunk_summaries.append(
-            _normalize_summary_payload(chunk_raw, LENGTH_WORD_LIMITS["detailed"])
-        )
+    # Only very large multi-chunk lessons (>18k chars) use map-reduce, executed in parallel.
+    total = len(chunks)
+    with ThreadPoolExecutor(max_workers=min(PARALLEL_CHUNK_WORKERS, total)) as executor:
+        futures = [
+            executor.submit(_summarize_single_chunk, idx, total, chunk)
+            for idx, chunk in enumerate(chunks, start=1)
+        ]
+        chunk_summaries = [future.result() for future in futures]
 
-    merged_input = json.dumps(chunk_summaries, indent=2)
+    merged_input = json.dumps(chunk_summaries)
     merge_prompt = _build_prompt(
         task_instruction=(
             "Merge these section summaries from one lesson into a single, "
@@ -107,7 +121,7 @@ def summarize_chunks(chunks: list[str], length: str = "short") -> dict[str, Any]
 
 
 def get_or_create_summary(lesson_id: int, length: str = "short") -> dict[str, Any]:
-    """Return a cached summary from SQLite or generate, cache, and return a new one."""
+    """Return a cached summary from PostgreSQL or generate, cache, and return a new one."""
     if length not in LENGTH_WORD_LIMITS:
         raise ValueError("length must be 'short' or 'detailed'.")
 

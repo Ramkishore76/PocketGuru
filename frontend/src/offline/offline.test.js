@@ -16,6 +16,7 @@ import {
 } from "./db";
 import {
   analyzeQuizLocally,
+  answerDoubtOffline,
   buildOfflineEncouragement,
   classifyTopic,
 } from "./localEngine";
@@ -282,6 +283,56 @@ describe("PocketGuru Offline PWA Engine", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toContain("/quizzes/101/submit");
     expect(await getPendingSyncCount()).toBe(0);
+
+    vi.unstubAllGlobals();
+  });
+
+  it("answers student doubts offline using cached FAQ, summary, and lesson chunks", async () => {
+    const context = {
+      lesson: {
+        chunks: [
+          "Chlorophyll absorbs sunlight energy inside plant chloroplasts to make glucose.",
+        ],
+      },
+      summary: {
+        summary: "Plants convert sunlight into chemical energy called glucose.",
+        key_terms: ["chlorophyll", "chloroplast", "glucose"],
+        main_points: ["Chlorophyll captures sunlight for photosynthesis."],
+      },
+      faqs: [
+        {
+          question: "What is oxidation?",
+          answer: "Oxidation is the gain of oxygen or loss of hydrogen. Iron rusting is common.",
+          example: "Iron rusting in moist air.",
+        },
+      ],
+    };
+
+    const faqMatch = answerDoubtOffline("What is oxidation?", context, "normal");
+    expect(faqMatch.source).toBe("offline_local");
+    expect(faqMatch.matched_from).toBe("Cached FAQ");
+    expect(faqMatch.explanation).toContain("gain of oxygen");
+
+    const simplerFaq = answerDoubtOffline("What is oxidation?", context, "simpler");
+    expect(simplerFaq.explanation).not.toContain("Iron rusting is common.");
+
+    const noteMatch = answerDoubtOffline("Why is chlorophyll important?", context, "normal");
+    expect(noteMatch.source).toBe("offline_local");
+    expect(noteMatch.explanation.toLowerCase()).toContain("chlorophyll");
+
+    // Verify askDoubt returns an instant offline answer AND queues sync
+    const nav = { onLine: false };
+    vi.stubGlobal("navigator", nav);
+    const { askDoubt } = await import("../api/client");
+    await saveLessonLocal({ id: 1, title: "Plant Biology", ...context.lesson });
+    await saveSummaryLocal(1, "short", context.summary);
+    await saveFaqLocal(1, { faqs: context.faqs });
+
+    const offlineDoubt = await askDoubt(1, "What is oxidation?", "normal");
+    expect(offlineDoubt.queued).toBe(true);
+    expect(offlineDoubt.source).toBe("offline_local");
+    expect(offlineDoubt.explanation).toContain("gain of oxygen");
+    expect(await getPendingSyncCount()).toBe(1);
 
     vi.unstubAllGlobals();
   });

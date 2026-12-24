@@ -1,4 +1,4 @@
-﻿"""PostgreSQL database layer using psycopg 3 ConnectionPool for PocketGuru."""
+"""PostgreSQL database layer using psycopg 3 ConnectionPool for PocketGuru."""
 
 from contextlib import contextmanager
 from datetime import date, timedelta
@@ -108,17 +108,18 @@ def save_lesson(
     source_type: str,
     content: str,
     chunks: list[str],
+    uploaded_by: int | None = None,
 ) -> int:
     """Insert a processed lesson with JSONB chunks and return its ID."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                INSERT INTO lessons (title, source_type, content, chunks, chunk_count)
-                VALUES (%s, %s, %s, %s, %s)
+                INSERT INTO lessons (title, source_type, content, chunks, chunk_count, uploaded_by)
+                VALUES (%s, %s, %s, %s, %s, %s)
                 RETURNING id
                 """,
-                (title, source_type, content, Jsonb(chunks), len(chunks)),
+                (title, source_type, content, Jsonb(chunks), len(chunks), uploaded_by),
             )
             row = cur.fetchone()
             return int(row["id"])
@@ -151,14 +152,23 @@ def get_lesson(lesson_id: int) -> dict[str, Any] | None:
 
 
 def list_lessons() -> list[dict[str, Any]]:
-    """Return all stored lessons ordered from newest to oldest."""
+    """Return all stored lessons ordered from newest to oldest with offline-readiness flags."""
     with get_connection() as conn:
         with conn.cursor() as cur:
             cur.execute(
                 """
-                SELECT id, title, source_type, content, chunk_count, created_at
-                FROM lessons
-                ORDER BY id DESC
+                SELECT
+                    l.id,
+                    l.title,
+                    l.source_type,
+                    l.content,
+                    l.chunk_count,
+                    l.created_at,
+                    EXISTS(SELECT 1 FROM summaries s WHERE s.lesson_id = l.id AND s.length = 'short') AS has_summary,
+                    EXISTS(SELECT 1 FROM quizzes q WHERE q.lesson_id = l.id) AS has_quiz,
+                    EXISTS(SELECT 1 FROM lesson_faqs f WHERE f.lesson_id = l.id) AS has_faq
+                FROM lessons l
+                ORDER BY l.id DESC
                 """
             )
             rows = cur.fetchall()
@@ -170,6 +180,9 @@ def list_lessons() -> list[dict[str, Any]]:
             "chunk_count": row["chunk_count"],
             "preview": row["content"][:300],
             "created_at": str(row["created_at"]),
+            "has_summary": bool(row["has_summary"]),
+            "has_quiz": bool(row["has_quiz"]),
+            "has_faq": bool(row["has_faq"]),
         }
         for row in rows
     ]
@@ -271,6 +284,35 @@ def get_quiz(quiz_id: int) -> dict[str, Any] | None:
     }
 
 
+def get_latest_quiz_for_lesson(lesson_id: int) -> dict[str, Any] | None:
+    """Return the most recently generated quiz for a lesson, or None if none exists."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, lesson_id, difficulty, questions, created_at
+                FROM quizzes
+                WHERE lesson_id = %s
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (lesson_id,),
+            )
+            row = cur.fetchone()
+    if row is None:
+        return None
+    questions = row["questions"]
+    topics = list(dict.fromkeys(q["topic"] for q in questions))
+    return {
+        "quiz_id": row["id"],
+        "lesson_id": row["lesson_id"],
+        "num_questions": len(questions),
+        "topics": topics,
+        "questions": questions,
+        "created_at": str(row["created_at"]),
+    }
+
+
 def save_attempt(
     quiz_id: int,
     lesson_id: int,
@@ -279,6 +321,7 @@ def save_attempt(
     total_questions: int,
     topic_scores: dict[str, Any],
     client_uuid: str | None = None,
+    student_id: int | None = None,
 ) -> dict[str, Any]:
     """Insert an attempt idempotently by client_uuid and return the stored row."""
     resolved_uuid = client_uuid or str(uuid.uuid4())
@@ -287,15 +330,16 @@ def save_attempt(
             cur.execute(
                 """
                 INSERT INTO attempts (
-                    client_uuid, quiz_id, lesson_id, answers, score, total_questions, topic_scores
+                    client_uuid, quiz_id, lesson_id, student_id, answers, score, total_questions, topic_scores
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (client_uuid) DO NOTHING
                 """,
                 (
                     resolved_uuid,
                     quiz_id,
                     lesson_id,
+                    student_id,
                     Jsonb(answers),
                     score,
                     total_questions,
@@ -304,7 +348,7 @@ def save_attempt(
             )
             cur.execute(
                 """
-                SELECT id, client_uuid, quiz_id, lesson_id, answers, score,
+                SELECT id, client_uuid, quiz_id, lesson_id, student_id, answers, score,
                        total_questions, topic_scores, created_at
                 FROM attempts
                 WHERE client_uuid = %s
@@ -318,6 +362,7 @@ def save_attempt(
         "client_uuid": row["client_uuid"],
         "quiz_id": row["quiz_id"],
         "lesson_id": row["lesson_id"],
+        "student_id": row["student_id"],
         "answers": row["answers"],
         "score": float(row["score"]),
         "total_questions": row["total_questions"],
@@ -326,25 +371,40 @@ def save_attempt(
     }
 
 
-def list_attempts_for_lesson(lesson_id: int) -> list[dict[str, Any]]:
-    """Return all quiz attempts for a lesson ordered chronologically."""
+def list_attempts_for_lesson(
+    lesson_id: int,
+    student_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Return quiz attempts for a lesson ordered chronologically, optionally scoped by student."""
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT id, client_uuid, quiz_id, score, total_questions, topic_scores, created_at
-                FROM attempts
-                WHERE lesson_id = %s
-                ORDER BY created_at ASC, id ASC
-                """,
-                (lesson_id,),
-            )
+            if student_id is None:
+                cur.execute(
+                    """
+                    SELECT id, client_uuid, quiz_id, student_id, score, total_questions, topic_scores, created_at
+                    FROM attempts
+                    WHERE lesson_id = %s
+                    ORDER BY created_at ASC, id ASC
+                    """,
+                    (lesson_id,),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT id, client_uuid, quiz_id, student_id, score, total_questions, topic_scores, created_at
+                    FROM attempts
+                    WHERE lesson_id = %s AND student_id = %s
+                    ORDER BY created_at ASC, id ASC
+                    """,
+                    (lesson_id, student_id),
+                )
             rows = cur.fetchall()
     return [
         {
             "attempt_id": row["id"],
             "client_uuid": row["client_uuid"],
             "quiz_id": row["quiz_id"],
+            "student_id": row["student_id"],
             "score": float(row["score"]),
             "total_questions": row["total_questions"],
             "topic_scores": row["topic_scores"],
@@ -354,17 +414,28 @@ def list_attempts_for_lesson(lesson_id: int) -> list[dict[str, Any]]:
     ]
 
 
-def list_all_attempt_timestamps() -> list[str]:
-    """Return all quiz attempt timestamps across lessons ordered chronologically."""
+def list_all_attempt_timestamps(student_id: int | None = None) -> list[str]:
+    """Return quiz attempt timestamps ordered chronologically, optionally scoped by student."""
     with get_connection() as conn:
         with conn.cursor() as cur:
-            cur.execute(
-                """
-                SELECT created_at
-                FROM attempts
-                ORDER BY created_at ASC, id ASC
-                """
-            )
+            if student_id is None:
+                cur.execute(
+                    """
+                    SELECT created_at
+                    FROM attempts
+                    ORDER BY created_at ASC, id ASC
+                    """
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT created_at
+                    FROM attempts
+                    WHERE student_id = %s
+                    ORDER BY created_at ASC, id ASC
+                    """,
+                    (student_id,),
+                )
             rows = cur.fetchall()
     return [str(row["created_at"]) for row in rows]
 
@@ -375,6 +446,7 @@ def save_doubt(
     answer_data: dict[str, Any],
     mode: str = "normal",
     client_uuid: str | None = None,
+    student_id: int | None = None,
 ) -> dict[str, Any]:
     """Insert a student doubt idempotently by client_uuid and return the stored row."""
     resolved_uuid = client_uuid or str(uuid.uuid4())
@@ -384,14 +456,15 @@ def save_doubt(
             cur.execute(
                 """
                 INSERT INTO doubts (
-                    client_uuid, lesson_id, question, answer, simpler_answer, mode
+                    client_uuid, lesson_id, student_id, question, answer, simpler_answer, mode
                 )
-                VALUES (%s, %s, %s, %s, %s, %s)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (client_uuid) DO NOTHING
                 """,
                 (
                     resolved_uuid,
                     lesson_id,
+                    student_id,
                     question,
                     Jsonb(answer_data),
                     simpler_val,
@@ -400,7 +473,7 @@ def save_doubt(
             )
             cur.execute(
                 """
-                SELECT id, client_uuid, lesson_id, question, answer, simpler_answer,
+                SELECT id, client_uuid, lesson_id, student_id, question, answer, simpler_answer,
                        mode, helpful, created_at
                 FROM doubts
                 WHERE client_uuid = %s
@@ -413,6 +486,7 @@ def save_doubt(
         "doubt_id": row["id"],
         "client_uuid": row["client_uuid"],
         "lesson_id": row["lesson_id"],
+        "student_id": row["student_id"],
         "question": row["question"],
         "answer": row["answer"],
         "simpler_answer": row["simpler_answer"],
@@ -721,3 +795,430 @@ def get_streak() -> int:
         else:
             break
     return streak
+
+
+def create_user(
+    username: str,
+    full_name: str,
+    role: str,
+    password_hash: str,
+) -> dict[str, Any]:
+    """Create a new student or lesson updater account and return the public profile."""
+    normalized_username = username.strip().lower()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO pg_users (username, full_name, role, password_hash)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id, username, full_name, role, created_at
+                """,
+                (normalized_username, full_name.strip(), role, password_hash),
+            )
+            row = cur.fetchone()
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "full_name": row["full_name"],
+        "role": row["role"],
+        "created_at": str(row["created_at"]),
+    }
+
+
+def get_user_by_username(username: str) -> dict[str, Any] | None:
+    """Fetch a user record (including password_hash) by username, or None."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, username, full_name, role, password_hash, created_at
+                FROM pg_users
+                WHERE username = %s
+                """,
+                (username.strip().lower(),),
+            )
+            row = cur.fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "full_name": row["full_name"],
+        "role": row["role"],
+        "password_hash": row["password_hash"],
+        "created_at": str(row["created_at"]),
+    }
+
+
+def get_user_by_id(user_id: int) -> dict[str, Any] | None:
+    """Fetch a public user profile by ID, or None if not found."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, username, full_name, role, created_at
+                FROM pg_users
+                WHERE id = %s
+                """,
+                (user_id,),
+            )
+            row = cur.fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "full_name": row["full_name"],
+        "role": row["role"],
+        "created_at": str(row["created_at"]),
+    }
+
+
+def delete_user(user_id: int) -> bool:
+    """Delete a user account by ID and return True if removed."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM pg_users WHERE id = %s RETURNING id", (user_id,))
+            return cur.fetchone() is not None
+
+
+def create_session(user_id: int, token: str) -> None:
+    """Persist an authentication session token for a user."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO user_sessions (token, user_id)
+                VALUES (%s, %s)
+                """,
+                (token, user_id),
+            )
+
+
+def get_user_by_token(token: str) -> dict[str, Any] | None:
+    """Resolve an active, unexpired session token to its public user profile."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT u.id, u.username, u.full_name, u.role, u.created_at
+                FROM user_sessions s
+                JOIN pg_users u ON u.id = s.user_id
+                WHERE s.token = %s AND s.expires_at > NOW()
+                """,
+                (token,),
+            )
+            row = cur.fetchone()
+    if row is None:
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "full_name": row["full_name"],
+        "role": row["role"],
+        "created_at": str(row["created_at"]),
+    }
+
+
+def delete_session(token: str) -> None:
+    """Revoke a session token on logout."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM user_sessions WHERE token = %s", (token,))
+
+
+def record_student_activity(
+    student_id: int,
+    activity_type: str,
+    lesson_id: int | None = None,
+    details: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Record a learning history event and active day for a student."""
+    today = date.today()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                INSERT INTO student_activity_days (student_id, activity_date)
+                VALUES (%s, %s)
+                ON CONFLICT (student_id, activity_date) DO NOTHING
+                """,
+                (student_id, today),
+            )
+            cur.execute(
+                """
+                INSERT INTO student_history (student_id, lesson_id, activity_type, details)
+                VALUES (%s, %s, %s, %s)
+                RETURNING id, student_id, lesson_id, activity_type, details, created_at
+                """,
+                (student_id, lesson_id, activity_type, Jsonb(details or {})),
+            )
+            row = cur.fetchone()
+    return {
+        "id": row["id"],
+        "student_id": row["student_id"],
+        "lesson_id": row["lesson_id"],
+        "activity_type": row["activity_type"],
+        "details": row["details"],
+        "created_at": str(row["created_at"]),
+    }
+
+
+def get_student_streak(student_id: int) -> int:
+    """Compute a student's consecutive-day study streak."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT activity_date
+                FROM student_activity_days
+                WHERE student_id = %s
+                ORDER BY activity_date ASC
+                """,
+                (student_id,),
+            )
+            rows = cur.fetchall()
+    days = [row["activity_date"] for row in rows]
+    if not days:
+        return 0
+    streak = 1
+    current = days[-1]
+    for idx in range(len(days) - 2, -1, -1):
+        if days[idx] == current - timedelta(days=1):
+            streak += 1
+            current = days[idx]
+        else:
+            break
+    return streak
+
+
+def get_student_history(student_id: int) -> dict[str, Any] | None:
+    """Return full quiz attempts, doubts, timeline events, and stats for a student."""
+    user = get_user_by_id(student_id)
+    if user is None or user["role"] != "student":
+        return None
+
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT a.id AS attempt_id, a.quiz_id, a.lesson_id,
+                       COALESCE(l.title, 'Deleted lesson') AS lesson_title,
+                       a.score, a.total_questions, a.topic_scores, a.created_at
+                FROM attempts a
+                LEFT JOIN lessons l ON l.id = a.lesson_id
+                WHERE a.student_id = %s
+                ORDER BY a.created_at ASC, a.id ASC
+                """,
+                (student_id,),
+            )
+            attempt_rows = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT d.id AS doubt_id, d.lesson_id,
+                       l.title AS lesson_title,
+                       d.question, d.mode, d.answer, d.helpful, d.created_at
+                FROM doubts d
+                LEFT JOIN lessons l ON l.id = d.lesson_id
+                WHERE d.student_id = %s
+                ORDER BY d.created_at DESC, d.id DESC
+                """,
+                (student_id,),
+            )
+            doubt_rows = cur.fetchall()
+
+            cur.execute(
+                """
+                SELECT h.id, h.lesson_id, l.title AS lesson_title,
+                       h.activity_type, h.details, h.created_at
+                FROM student_history h
+                LEFT JOIN lessons l ON l.id = h.lesson_id
+                WHERE h.student_id = %s
+                ORDER BY h.created_at DESC, h.id DESC
+                LIMIT 100
+                """,
+                (student_id,),
+            )
+            timeline_rows = cur.fetchall()
+
+    attempts = [
+        {
+            "attempt_id": row["attempt_id"],
+            "quiz_id": row["quiz_id"],
+            "lesson_id": row["lesson_id"],
+            "lesson_title": row["lesson_title"],
+            "score": float(row["score"]),
+            "total_questions": row["total_questions"],
+            "topic_scores": row["topic_scores"],
+            "date": str(row["created_at"]),
+        }
+        for row in attempt_rows
+    ]
+    doubts = [
+        {
+            "doubt_id": row["doubt_id"],
+            "lesson_id": row["lesson_id"],
+            "lesson_title": row["lesson_title"],
+            "question": row["question"],
+            "mode": row["mode"],
+            "explanation": str((row["answer"] or {}).get("explanation", "")),
+            "helpful": row["helpful"],
+            "date": str(row["created_at"]),
+        }
+        for row in doubt_rows
+    ]
+    timeline = [
+        {
+            "id": row["id"],
+            "lesson_id": row["lesson_id"],
+            "lesson_title": row["lesson_title"],
+            "activity_type": row["activity_type"],
+            "details": row["details"] or {},
+            "created_at": str(row["created_at"]),
+        }
+        for row in timeline_rows
+    ]
+
+    streak_days = get_student_streak(student_id)
+    avg_score = (
+        round(sum(a["score"] for a in attempts) / len(attempts), 2)
+        if attempts
+        else 0.0
+    )
+
+    return {
+        "student": user,
+        "attempts": attempts,
+        "doubts": doubts,
+        "timeline": timeline,
+        "streak_days": streak_days,
+        "average_score": avg_score,
+    }
+
+
+def list_students_overview(search: str | None = None) -> list[dict[str, Any]]:
+    """Return summary metrics for every registered student, optionally filtered by search."""
+    term = (search or "").strip()
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            if term:
+                pattern = f"%{term}%"
+                cur.execute(
+                    """
+                    SELECT
+                        u.id,
+                        u.username,
+                        u.full_name,
+                        COUNT(DISTINCT a.id) AS total_quizzes,
+                        COALESCE(ROUND(AVG(a.score)::numeric, 2), 0) AS average_score,
+                        COUNT(DISTINCT d.id) AS total_doubts,
+                        MAX(GREATEST(
+                            COALESCE(a.created_at, u.created_at),
+                            COALESCE(d.created_at, u.created_at)
+                        )) AS last_active
+                    FROM pg_users u
+                    LEFT JOIN attempts a ON a.student_id = u.id
+                    LEFT JOIN doubts d ON d.student_id = u.id
+                    WHERE u.role = 'student'
+                      AND (u.username ILIKE %s OR u.full_name ILIKE %s)
+                    GROUP BY u.id, u.username, u.full_name
+                    ORDER BY u.id DESC
+                    """,
+                    (pattern, pattern),
+                )
+            else:
+                cur.execute(
+                    """
+                    SELECT
+                        u.id,
+                        u.username,
+                        u.full_name,
+                        COUNT(DISTINCT a.id) AS total_quizzes,
+                        COALESCE(ROUND(AVG(a.score)::numeric, 2), 0) AS average_score,
+                        COUNT(DISTINCT d.id) AS total_doubts,
+                        MAX(GREATEST(
+                            COALESCE(a.created_at, u.created_at),
+                            COALESCE(d.created_at, u.created_at)
+                        )) AS last_active
+                    FROM pg_users u
+                    LEFT JOIN attempts a ON a.student_id = u.id
+                    LEFT JOIN doubts d ON d.student_id = u.id
+                    WHERE u.role = 'student'
+                    GROUP BY u.id, u.username, u.full_name
+                    ORDER BY u.id DESC
+                    """
+                )
+            rows = cur.fetchall()
+
+    overview: list[dict[str, Any]] = []
+    for row in rows:
+        overview.append(
+            {
+                "id": row["id"],
+                "username": row["username"],
+                "full_name": row["full_name"],
+                "total_quizzes": int(row["total_quizzes"]),
+                "average_score": float(row["average_score"]),
+                "total_doubts": int(row["total_doubts"]),
+                "streak_days": get_student_streak(row["id"]),
+                "last_active": str(row["last_active"]) if row["last_active"] else None,
+            }
+        )
+    return overview
+
+
+def delete_student_attempt(student_id: int, attempt_id: int) -> bool:
+    """Delete a single quiz attempt belonging to a student."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM attempts WHERE id = %s AND student_id = %s RETURNING id",
+                (attempt_id, student_id),
+            )
+            return cur.fetchone() is not None
+
+
+def delete_student_doubt(student_id: int, doubt_id: int) -> bool:
+    """Delete a single doubt record belonging to a student."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM doubts WHERE id = %s AND student_id = %s RETURNING id",
+                (doubt_id, student_id),
+            )
+            return cur.fetchone() is not None
+
+
+def delete_student_history_event(student_id: int, event_id: int) -> bool:
+    """Delete a single timeline event belonging to a student."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM student_history WHERE id = %s AND student_id = %s RETURNING id",
+                (event_id, student_id),
+            )
+            return cur.fetchone() is not None
+
+
+def clear_student_history(student_id: int) -> dict[str, int]:
+    """Remove all stored history (attempts, doubts, timeline, activity days, badges) for a student."""
+    with get_connection() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM attempts WHERE student_id = %s", (student_id,))
+            attempts_deleted = cur.rowcount or 0
+            cur.execute("DELETE FROM doubts WHERE student_id = %s", (student_id,))
+            doubts_deleted = cur.rowcount or 0
+            cur.execute("DELETE FROM student_history WHERE student_id = %s", (student_id,))
+            timeline_deleted = cur.rowcount or 0
+            cur.execute("DELETE FROM student_activity_days WHERE student_id = %s", (student_id,))
+            days_deleted = cur.rowcount or 0
+            cur.execute("DELETE FROM badges WHERE student_id = %s", (student_id,))
+            badges_deleted = cur.rowcount or 0
+    return {
+        "attempts_deleted": attempts_deleted,
+        "doubts_deleted": doubts_deleted,
+        "timeline_deleted": timeline_deleted,
+        "activity_days_deleted": days_deleted,
+        "badges_deleted": badges_deleted,
+    }

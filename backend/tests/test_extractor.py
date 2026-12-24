@@ -106,6 +106,26 @@ def test_ask_json_raises_after_second_invalid_json(
     assert mock_models.generate_content.call_count == 2
 
 
+def test_ask_json_falls_back_on_503_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify ask_json retries and falls back to another Gemini model on 503 errors."""
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key-123")
+    monkeypatch.setattr("services.llm.time.sleep", lambda _s: None)
+    mock_models = MagicMock()
+    mock_models.generate_content.side_effect = [
+        RuntimeError("503 UNAVAILABLE"),
+        RuntimeError("503 UNAVAILABLE"),
+        SimpleNamespace(text='{"ok": true}'),
+    ]
+    mock_client = SimpleNamespace(models=mock_models)
+    monkeypatch.setattr("services.llm.genai.Client", lambda api_key: mock_client)
+
+    result = ask_json("Return JSON")
+    assert result == {"ok": True}
+    assert mock_models.generate_content.call_count == 3
+
+
 def test_clean_text_strips_whitespace_and_page_numbers() -> None:
     """Verify extra whitespace and lone page numbers are removed."""
     raw = "  Photosynthesis   basics  \r\n\r\nPage 1\r\n\r\n\r\n12\n- 3 -\nPlants   make   food."

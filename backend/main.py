@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import database
 from models.schemas import HealthResponse
-from routers import analysis, dashboard, doubts, encouragement, lessons, quiz, summary
+from routers import analysis, auth, dashboard, doubts, encouragement, lessons, quiz, students, summary
 
 
 @asynccontextmanager
@@ -50,6 +50,8 @@ def health_check() -> HealthResponse:
 
 
 for router_module in (
+    auth,
+    students,
     lessons,
     summary,
     quiz,

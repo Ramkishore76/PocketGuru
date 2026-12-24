@@ -187,14 +187,17 @@ def _sanitize_no_fail_word(text: str) -> str:
     return re.sub(r"\bfail(?:ed|ing|s)?\b", "topics to grow", text, flags=re.IGNORECASE)
 
 
-def get_rule_based_encouragement(lesson_id: int) -> dict[str, Any]:
+def get_rule_based_encouragement(
+    lesson_id: int,
+    student_id: int | None = None,
+) -> dict[str, Any]:
     """Compute offline rule-based encouragement, streak, and badges for a lesson."""
     lesson = database.get_lesson(lesson_id)
     if lesson is None:
         raise LessonNotFoundError(f"Lesson {lesson_id} not found.")
 
-    attempts = database.list_attempts_for_lesson(lesson_id)
-    all_timestamps = database.list_all_attempt_timestamps()
+    attempts = database.list_attempts_for_lesson(lesson_id, student_id=student_id)
+    all_timestamps = database.list_all_attempt_timestamps(student_id=student_id)
     streak_days = calculate_streak(all_timestamps)
     badges = compute_badges(attempts, streak_days=streak_days)
     rule_messages = build_rule_messages(attempts, streak_days=streak_days)
@@ -212,9 +215,12 @@ def get_rule_based_encouragement(lesson_id: int) -> dict[str, Any]:
     }
 
 
-def generate_encouragement(lesson_id: int) -> dict[str, Any]:
+def generate_encouragement(
+    lesson_id: int,
+    student_id: int | None = None,
+) -> dict[str, Any]:
     """Return 2 warm LLM sentences based on score history, falling back to rule-based if offline."""
-    base = get_rule_based_encouragement(lesson_id)
+    base = get_rule_based_encouragement(lesson_id, student_id=student_id)
 
     history_summary = [
         {

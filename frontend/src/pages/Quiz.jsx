@@ -1,40 +1,43 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { generateQuiz, submitQuiz } from "../api/client";
 import QuizQuestion from "../components/QuizQuestion";
+import useOnlineStatus from "../hooks/useOnlineStatus";
 
-// Interactive quiz page supporting both online generation and offline IndexedDB completion.
+// Interactive quiz page: loads the upload-prepared quiz instantly (online or offline).
 export default function Quiz({ lesson, onBack, onComplete }) {
+  const { isOnline } = useOnlineStatus();
   const [quiz, setQuiz] = useState(null);
   const [answers, setAnswers] = useState({});
   const [loading, setLoading] = useState(true);
+  const [regenerating, setRegenerating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    let active = true;
-    async function loadQuiz() {
-      setLoading(true);
+  const loadQuiz = useCallback(
+    async (forceRefresh = false) => {
+      if (forceRefresh) {
+        setRegenerating(true);
+      } else {
+        setLoading(true);
+      }
       setError("");
       try {
-        const data = await generateQuiz(lesson.id, 10);
-        if (active) {
-          setQuiz(data);
-        }
+        const data = await generateQuiz(lesson.id, 10, forceRefresh);
+        setQuiz(data);
+        setAnswers({});
       } catch (err) {
-        if (active) {
-          setError(err.message || "Could not load quiz.");
-        }
+        setError(err.message || "Could not load quiz.");
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        setLoading(false);
+        setRegenerating(false);
       }
-    }
-    loadQuiz();
-    return () => {
-      active = false;
-    };
-  }, [lesson.id]);
+    },
+    [lesson.id]
+  );
+
+  useEffect(() => {
+    loadQuiz(false);
+  }, [loadQuiz]);
 
   function handleSelect(questionId, optionIndex) {
     setAnswers((prev) => ({ ...prev, [String(questionId)]: optionIndex }));
@@ -59,38 +62,64 @@ export default function Quiz({ lesson, onBack, onComplete }) {
 
   return (
     <div>
-      <div className="summary-toolbar">
+      <div className="summary-toolbar wrap-toolbar">
         <button type="button" className="secondary-btn" onClick={onBack}>
           ← Back to Summary
         </button>
-        {quiz && (
-          <span className="badge-pill">
-            {answeredCount}/{totalCount} answered
-          </span>
-        )}
+        <div className="inline-actions">
+          {quiz?.cached && (
+            <span className="badge-pill cached">
+              {isOnline ? "Pre-generated quiz" : "Offline quiz"}
+            </span>
+          )}
+          {quiz && (
+            <span className="badge-pill">
+              {answeredCount}/{totalCount} answered
+            </span>
+          )}
+        </div>
       </div>
 
       <section className="card">
-        <h2 className="section-title">Practice Quiz: {lesson.title}</h2>
-        <p className="section-subtitle">
-          Answer the questions below. Works even in offline mode!
-        </p>
+        <div className="lesson-item-header wrap-toolbar">
+          <div>
+            <h2 className="section-title">Practice Quiz: {lesson.title}</h2>
+            <p className="section-subtitle" style={{ marginBottom: 0 }}>
+              Answer the questions below. Works completely offline and syncs your
+              score automatically when back online!
+            </p>
+          </div>
+          {isOnline && quiz && (
+            <button
+              type="button"
+              className="secondary-btn small-btn"
+              disabled={regenerating || submitting}
+              onClick={() => loadQuiz(true)}
+            >
+              {regenerating ? "Generating..." : "New Quiz"}
+            </button>
+          )}
+        </div>
 
-        {loading && (
-          <div className="loading-box" role="status">
+        {(loading || regenerating) && (
+          <div className="loading-box" role="status" style={{ marginTop: "12px" }}>
             <span className="spinner" aria-hidden="true" />
-            <span>Loading quiz questions...</span>
+            <span>
+              {regenerating
+                ? "Generating a fresh set of questions..."
+                : "Loading prepared quiz..."}
+            </span>
           </div>
         )}
 
-        {error && !loading && (
-          <div className="alert-error" role="alert">
+        {error && !loading && !regenerating && (
+          <div className="alert-error" role="alert" style={{ marginTop: "12px" }}>
             {error}
           </div>
         )}
       </section>
 
-      {quiz && !loading && (
+      {quiz && !loading && !regenerating && (
         <>
           {quiz.questions.map((question) => (
             <QuizQuestion
@@ -109,7 +138,11 @@ export default function Quiz({ lesson, onBack, onComplete }) {
               onClick={handleSubmit}
             >
               {submitting && <span className="spinner" aria-hidden="true" />}
-              {submitting ? "Grading Quiz..." : "Submit Quiz"}
+              {submitting
+                ? "Grading Quiz..."
+                : isOnline
+                ? "Submit Quiz"
+                : "Grade Offline & Queue Sync"}
             </button>
           </div>
         </>

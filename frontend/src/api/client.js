@@ -18,6 +18,7 @@ import {
 } from "../offline/db";
 import {
   analyzeQuizLocally,
+  answerDoubtOffline,
   buildOfflineEncouragement,
 } from "../offline/localEngine";
 import {
@@ -31,6 +32,9 @@ const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000"
 ).replace(/\/$/, "");
 
+const AUTH_TOKEN_KEY = "pocketguru_auth_token";
+const AUTH_USER_KEY = "pocketguru_auth_user";
+
 class NetworkError extends Error {
   constructor(message) {
     super(message);
@@ -38,14 +42,78 @@ class NetworkError extends Error {
   }
 }
 
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+  }
+}
+
 function isBrowserOnline() {
   return typeof navigator === "undefined" ? true : navigator.onLine !== false;
 }
 
+function safeStorage() {
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function getStoredAuth() {
+  const storage = safeStorage();
+  if (!storage) return null;
+  const token = storage.getItem(AUTH_TOKEN_KEY);
+  const rawUser = storage.getItem(AUTH_USER_KEY);
+  if (!token || !rawUser) return null;
+  try {
+    const user = JSON.parse(rawUser);
+    if (!user || !user.id || !user.role) return null;
+    return { token, user };
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredAuth(auth) {
+  const storage = safeStorage();
+  if (!storage) return;
+  if (!auth || !auth.token || !auth.user) {
+    clearStoredAuth();
+    return;
+  }
+  storage.setItem(AUTH_TOKEN_KEY, auth.token);
+  storage.setItem(AUTH_USER_KEY, JSON.stringify(auth.user));
+}
+
+export function clearStoredAuth() {
+  const storage = safeStorage();
+  if (!storage) return;
+  storage.removeItem(AUTH_TOKEN_KEY);
+  storage.removeItem(AUTH_USER_KEY);
+}
+
+export function getAuthToken() {
+  return getStoredAuth()?.token || null;
+}
+
 async function requestJson(path, options = {}) {
+  const token = getAuthToken();
+  const headers = {
+    ...(options.headers || {}),
+  };
+  if (token && !headers.Authorization) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
   let response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, options);
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...options,
+      headers,
+    });
   } catch {
     throw new NetworkError(
       "Could not connect to the PocketGuru server. Make sure the backend is running."
@@ -62,13 +130,73 @@ async function requestJson(path, options = {}) {
     const message =
       (data && (data.detail || data.message)) ||
       `Request failed with status ${response.status}.`;
-    throw new Error(message);
+    throw new ApiError(message, response.status);
   }
 
   return data;
 }
 
-export async function uploadLesson({ file, text, title }) {
+export async function registerAccount({ username, full_name, password, role }) {
+  const result = await requestJson("/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, full_name, password, role }),
+  });
+  setStoredAuth(result);
+  return result;
+}
+
+export async function loginAccount({ username, password, role }) {
+  const result = await requestJson("/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password, role }),
+  });
+  setStoredAuth(result);
+  return result;
+}
+
+export async function fetchCurrentUser() {
+  const stored = getStoredAuth();
+  if (!stored) return null;
+  if (!isBrowserOnline()) {
+    return stored.user;
+  }
+  try {
+    const user = await requestJson("/auth/me", { method: "GET" });
+    setStoredAuth({ token: stored.token, user });
+    return user;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      clearStoredAuth();
+      return null;
+    }
+    if (err instanceof NetworkError) {
+      return stored.user;
+    }
+    throw err;
+  }
+}
+
+export async function logoutAccount() {
+  try {
+    if (isBrowserOnline() && getAuthToken()) {
+      await requestJson("/auth/logout", { method: "POST" });
+    }
+  } catch {
+    // Clear local session even if server logout fails.
+  } finally {
+    clearStoredAuth();
+  }
+}
+
+export async function uploadLesson({
+  file,
+  text,
+  title,
+  numQuestions = 10,
+  prepareOffline = true,
+}) {
   if (!isBrowserOnline()) {
     throw new Error(
       "Offline mode: connect to the internet briefly to upload a new lesson."
@@ -79,6 +207,8 @@ export async function uploadLesson({ file, text, title }) {
   if (title && title.trim()) {
     formData.append("title", title.trim());
   }
+  formData.append("num_questions", String(numQuestions));
+  formData.append("prepare_offline", prepareOffline ? "true" : "false");
   if (file) {
     formData.append("file", file);
   } else if (text && text.trim()) {
@@ -96,9 +226,117 @@ export async function uploadLesson({ file, text, title }) {
     source_type: result.source_type,
     chunk_count: result.chunk_count,
     preview: result.preview,
+    has_summary: Boolean(result.summary_ready),
+    has_quiz: Boolean(result.quiz_id),
+    has_faq: Boolean(result.faq_ready),
   }).catch(() => {});
 
+  // Immediately cache the prepared summary, quiz, FAQ, and full lesson text locally.
+  if (prepareOffline) {
+    await downloadOfflineBundle(result.lesson_id).catch(() => {});
+  }
+
   return result;
+}
+
+export async function prepareLessonAssets(lessonId, numQuestions = 10) {
+  const query = new URLSearchParams({ num_questions: String(numQuestions) });
+  const result = await requestJson(
+    `/lessons/${lessonId}/prepare?${query.toString()}`,
+    { method: "POST" }
+  );
+  await downloadOfflineBundle(lessonId).catch(() => {});
+  return result;
+}
+
+export async function downloadOfflineBundle(lessonId) {
+  if (!isBrowserOnline()) {
+    throw new Error("Connect to the internet briefly to save this lesson offline.");
+  }
+  const bundle = await requestJson(`/lessons/${lessonId}/offline-bundle`, {
+    method: "GET",
+  });
+
+  if (bundle?.lesson) {
+    await saveLessonLocal({
+      ...bundle.lesson,
+      has_summary: Boolean(bundle.summaries?.short),
+      has_quiz: Boolean(bundle.quiz),
+      has_faq: Array.isArray(bundle.faqs) && bundle.faqs.length > 0,
+    }).catch(() => {});
+  }
+  if (bundle?.summaries?.short) {
+    await saveSummaryLocal(lessonId, "short", bundle.summaries.short).catch(() => {});
+  }
+  if (bundle?.summaries?.detailed) {
+    await saveSummaryLocal(lessonId, "detailed", bundle.summaries.detailed).catch(() => {});
+  }
+  if (bundle?.quiz) {
+    await saveQuizLocal(bundle.quiz).catch(() => {});
+  }
+  if (Array.isArray(bundle?.faqs) && bundle.faqs.length > 0) {
+    await saveFaqLocal(lessonId, {
+      lesson_id: Number(lessonId),
+      cached: true,
+      faqs: bundle.faqs,
+    }).catch(() => {});
+  }
+  return bundle;
+}
+
+export async function downloadAllOfflineBundles(lessons = []) {
+  const list = Array.isArray(lessons) ? lessons : [];
+  let saved = 0;
+  let failed = 0;
+
+  await Promise.all(
+    list.map(async (lesson) => {
+      try {
+        await downloadOfflineBundle(lesson.id);
+        saved += 1;
+      } catch {
+        failed += 1;
+      }
+    })
+  );
+
+  return { saved, failed, total: list.length };
+}
+
+export async function getLessonOfflineStatus(lessonId) {
+  const [lesson, shortSummary, quiz, faq] = await Promise.all([
+    getLessonLocal(lessonId).catch(() => null),
+    getSummaryLocal(lessonId, "short").catch(() => null),
+    getLatestQuizForLessonLocal(lessonId).catch(() => null),
+    getFaqLocal(lessonId).catch(() => null),
+  ]);
+  const hasContent = Boolean(lesson && (lesson.content || lesson.chunks?.length));
+  const hasSummary = Boolean(shortSummary);
+  const hasQuiz = Boolean(quiz);
+  const hasFaq = Boolean(faq?.faqs?.length);
+  return {
+    hasContent,
+    hasSummary,
+    hasQuiz,
+    hasFaq,
+    ready: hasSummary && hasQuiz && (hasContent || hasFaq),
+  };
+}
+
+export async function getOfflineStatusMap(lessons = []) {
+  const entries = await Promise.all(
+    (lessons || []).map(async (lesson) => [
+      lesson.id,
+      await getLessonOfflineStatus(lesson.id),
+    ])
+  );
+  return Object.fromEntries(entries);
+}
+
+export async function deleteLesson(lessonId) {
+  return requestJson(`/lessons/${lessonId}`, {
+    method: "DELETE",
+  });
 }
 
 export async function listLessons() {
@@ -165,16 +403,41 @@ export async function summarizeLesson(lessonId, length = "short") {
   }
 }
 
-export async function generateQuiz(lessonId, numQuestions = 10) {
+export async function generateQuiz(
+  lessonId,
+  numQuestions = 10,
+  forceRefresh = false
+) {
   if (!isBrowserOnline()) {
     const cachedQuiz = await getLatestQuizForLessonLocal(lessonId);
     if (cachedQuiz) return { ...cachedQuiz, cached: true };
     throw new Error(
-      "Offline mode: no quiz is saved locally for this lesson yet."
+      "Offline mode: this lesson's quiz is not saved locally yet. Save the lesson while online first."
     );
   }
 
-  const query = new URLSearchParams({ num_questions: String(numQuestions) });
+  // First try the fast pre-generated quiz (GET) when not forcing a regeneration.
+  if (!forceRefresh) {
+    try {
+      const existing = await requestJson(`/lessons/${lessonId}/quiz`, {
+        method: "GET",
+      });
+      await saveQuizLocal(existing).catch(() => {});
+      return { ...existing, cached: true };
+    } catch (err) {
+      if (err instanceof NetworkError) {
+        const cachedQuiz = await getLatestQuizForLessonLocal(lessonId);
+        if (cachedQuiz) return { ...cachedQuiz, cached: true };
+        throw err;
+      }
+      // 404 simply means no quiz was prepared yet — fall through to POST.
+    }
+  }
+
+  const query = new URLSearchParams({
+    num_questions: String(numQuestions),
+    force_refresh: forceRefresh ? "true" : "false",
+  });
   try {
     const quiz = await requestJson(
       `/lessons/${lessonId}/quiz?${query.toString()}`,
@@ -297,32 +560,47 @@ export async function sendDoubtRemote(lessonId, question, level = "normal") {
   });
 }
 
+async function buildOfflineDoubtResponse(lessonId, question, level) {
+  const [lesson, shortSummary, detailedSummary, faqRecord] = await Promise.all([
+    getLessonLocal(lessonId).catch(() => null),
+    getSummaryLocal(lessonId, "short").catch(() => null),
+    getSummaryLocal(lessonId, "detailed").catch(() => null),
+    getFaqLocal(lessonId).catch(() => null),
+  ]);
+
+  const localAnswer = answerDoubtOffline(
+    question,
+    {
+      lesson,
+      summary: detailedSummary || shortSummary,
+      faqs: faqRecord?.faqs || [],
+    },
+    level
+  );
+
+  await queueDoubtForSync({ lessonId, question, level }).catch(() => {});
+
+  return {
+    queued: true,
+    lesson_id: Number(lessonId),
+    question,
+    level,
+    ...localAnswer,
+    message:
+      "Answered offline from saved lesson notes. Your question is queued to sync for a full AI answer when online.",
+  };
+}
+
 export async function askDoubt(lessonId, question, level = "normal") {
   if (!isBrowserOnline()) {
-    await queueDoubtForSync({ lessonId, question, level });
-    return {
-      queued: true,
-      lesson_id: Number(lessonId),
-      question,
-      level,
-      message:
-        "Offline mode: your doubt was queued and will be sent automatically when online.",
-    };
+    return buildOfflineDoubtResponse(lessonId, question, level);
   }
 
   try {
     return await sendDoubtRemote(lessonId, question, level);
   } catch (err) {
     if (err instanceof NetworkError) {
-      await queueDoubtForSync({ lessonId, question, level });
-      return {
-        queued: true,
-        lesson_id: Number(lessonId),
-        question,
-        level,
-        message:
-          "Connection lost: your doubt was queued and will sync automatically when online.",
-      };
+      return buildOfflineDoubtResponse(lessonId, question, level);
     }
     throw err;
   }
@@ -348,6 +626,52 @@ export async function getLessonFaq(lessonId) {
     }
     throw err;
   }
+}
+
+export async function getMyStudentHistory() {
+  return requestJson("/students/me/history", { method: "GET" });
+}
+
+export async function getAllStudentsHistory(search = "") {
+  const trimmed = (search || "").trim();
+  const query = trimmed
+    ? `?${new URLSearchParams({ search: trimmed }).toString()}`
+    : "";
+  return requestJson(`/students/history${query}`, { method: "GET" });
+}
+
+export async function getStudentHistoryById(studentId) {
+  return requestJson(`/students/${studentId}/history`, { method: "GET" });
+}
+
+export async function deleteStudentAttempt(studentId, attemptId) {
+  return requestJson(`/students/${studentId}/attempts/${attemptId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function deleteStudentDoubt(studentId, doubtId) {
+  return requestJson(`/students/${studentId}/doubts/${doubtId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function deleteStudentTimelineEvent(studentId, eventId) {
+  return requestJson(`/students/${studentId}/timeline/${eventId}`, {
+    method: "DELETE",
+  });
+}
+
+export async function clearStudentHistory(studentId) {
+  return requestJson(`/students/${studentId}/history`, {
+    method: "DELETE",
+  });
+}
+
+export async function deleteStudentAccount(studentId) {
+  return requestJson(`/students/${studentId}`, {
+    method: "DELETE",
+  });
 }
 
 const syncSender = {

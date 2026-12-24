@@ -1,4 +1,5 @@
-// On-device score analysis and rule-based encouragement (works 100% offline).
+// On-device score analysis, rule-based encouragement, and offline doubt tutor
+// (works 100% without internet using cached lesson content, summaries, and FAQs).
 
 const TOPIC_SUGGESTIONS = {
   weak: "Re-read that summary section and practice 5 easy questions.",
@@ -6,6 +7,194 @@ const TOPIC_SUGGESTIONS = {
   strong:
     "Try challenge questions or teach-it-back by explaining the topic in your own words.",
 };
+
+const STOP_WORDS = new Set([
+  "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for",
+  "from", "how", "i", "in", "is", "it", "me", "my", "of", "on", "or", "tell",
+  "that", "the", "this", "to", "what", "when", "where", "which", "who", "why",
+  "will", "with", "about", "explain", "mean", "means", "meaning", "give",
+  "please", "help", "understand", "example", "between",
+]);
+
+function tokenize(text) {
+  return String(text || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((token) => token.length >= 2 && !STOP_WORDS.has(token));
+}
+
+function overlapScore(queryTokens, queryText, candidateText) {
+  if (!candidateText) return 0;
+  const candLower = String(candidateText).toLowerCase();
+  const candTokens = new Set(tokenize(candLower));
+  let score = 0;
+
+  for (const qt of queryTokens) {
+    if (candTokens.has(qt)) {
+      score += 2;
+    } else if (qt.length >= 4 && candLower.includes(qt)) {
+      score += 1;
+    }
+  }
+
+  const cleanedQuery = queryText.toLowerCase().trim();
+  if (cleanedQuery.length >= 5 && candLower.includes(cleanedQuery)) {
+    score += 4;
+  }
+
+  return score;
+}
+
+function simplifySentence(text) {
+  const cleaned = String(text || "").trim().replace(/\s+/g, " ");
+  if (!cleaned) return "";
+  const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
+  if (sentences.length === 0) return cleaned;
+  const first = sentences[0];
+  if (first.length <= 180) return first;
+  return `${first.slice(0, 177).trimEnd()}...`;
+}
+
+function splitIntoSentences(text) {
+  return String(text || "")
+    .replace(/\s+/g, " ")
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 20);
+}
+
+/**
+ * Answer a student's doubt 100% offline using cached FAQ, summary, and lesson chunks.
+ */
+export function answerDoubtOffline(
+  question,
+  { lesson = null, summary = null, faqs = [] } = {},
+  level = "normal"
+) {
+  const qText = String(question || "").trim();
+  const queryTokens = tokenize(qText);
+  const faqItems = Array.isArray(faqs) ? faqs : [];
+
+  // 1. Check cached FAQs first (highest quality curated answers).
+  let bestFaq = null;
+  let bestFaqScore = 0;
+  for (const faq of faqItems) {
+    const score =
+      overlapScore(queryTokens, qText, faq.question) * 1.6 +
+      overlapScore(queryTokens, qText, faq.answer) * 0.7;
+    if (score > bestFaqScore) {
+      bestFaqScore = score;
+      bestFaq = faq;
+    }
+  }
+
+  if (bestFaq && bestFaqScore >= 2) {
+    const explanation =
+      level === "simpler"
+        ? simplifySentence(bestFaq.answer)
+        : bestFaq.answer;
+    return {
+      source: "offline_local",
+      matched_from: "Cached FAQ",
+      explanation,
+      example: bestFaq.example || "Review the matching section in the lesson summary.",
+      check_question: `Can you explain "${bestFaq.question}" in your own words?`,
+      level,
+    };
+  }
+
+  // 2. Search cached lesson sentences + summary main points.
+  const candidateSentences = [];
+  if (summary?.main_points && Array.isArray(summary.main_points)) {
+    for (const pt of summary.main_points) {
+      candidateSentences.push({ text: pt, origin: "Lesson Summary" });
+    }
+  }
+  if (summary?.summary) {
+    for (const s of splitIntoSentences(summary.summary)) {
+      candidateSentences.push({ text: s, origin: "Lesson Summary" });
+    }
+  }
+  if (lesson?.chunks && Array.isArray(lesson.chunks)) {
+    for (const chunk of lesson.chunks) {
+      for (const s of splitIntoSentences(chunk)) {
+        candidateSentences.push({ text: s, origin: "Lesson Notes" });
+      }
+    }
+  } else if (lesson?.content) {
+    for (const s of splitIntoSentences(lesson.content)) {
+      candidateSentences.push({ text: s, origin: "Lesson Notes" });
+    }
+  }
+
+  const scored = candidateSentences
+    .map((item) => ({
+      ...item,
+      score: overlapScore(queryTokens, qText, item.text),
+    }))
+    .filter((item) => item.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  if (scored.length > 0) {
+    const topCount = level === "simpler" ? 1 : Math.min(2, scored.length);
+    const chosen = [];
+    for (const item of scored) {
+      if (!chosen.some((c) => c.text === item.text)) {
+        chosen.push(item);
+      }
+      if (chosen.length >= topCount) break;
+    }
+
+    const combinedExplanation = chosen.map((c) => c.text).join(" ");
+    const exampleCandidate = scored.find(
+      (item) =>
+        /example|such as|like|for instance|e\.g\./i.test(item.text) &&
+        !chosen.some((c) => c.text === item.text)
+    );
+    const keyTerms = Array.isArray(summary?.key_terms) ? summary.key_terms : [];
+    const matchedTerm = keyTerms.find((term) =>
+      qText.toLowerCase().includes(String(term).toLowerCase())
+    );
+
+    return {
+      source: "offline_local",
+      matched_from: chosen[0].origin,
+      explanation:
+        level === "simpler"
+          ? simplifySentence(combinedExplanation)
+          : combinedExplanation,
+      example: exampleCandidate
+        ? exampleCandidate.text
+        : matchedTerm
+        ? `Look at the key term "${matchedTerm}" in this lesson summary.`
+        : "Read the related bullet in the 5 Main Points section above.",
+      check_question:
+        queryTokens.length > 0
+          ? `What is the main idea about "${queryTokens.slice(0, 2).join(" ")}" in this lesson?`
+          : "What is one key idea you just read?",
+      level,
+    };
+  }
+
+  // 3. Honest fallback when offline and no keyword matched.
+  const fallbackSummary = summary?.summary
+    ? simplifySentence(summary.summary)
+    : lesson?.preview
+    ? simplifySentence(lesson.preview)
+    : "Save this lesson while online so PocketGuru can search its full notes offline.";
+
+  return {
+    source: "offline_local",
+    matched_from: "Offline Overview",
+    explanation: `I'm currently offline and couldn't find an exact match for that question in the saved notes. Here is a quick reminder from this lesson: ${fallbackSummary}`,
+    example: faqItems[0]
+      ? `Try checking the FAQ: "${faqItems[0].question}"`
+      : "Your question is saved in the sync queue and will get a full AI answer when you're back online.",
+    check_question: "Which part of the summary feels most confusing?",
+    level,
+  };
+}
 
 export function classifyTopic(scorePercent) {
   if (scorePercent < 50) return "weak";

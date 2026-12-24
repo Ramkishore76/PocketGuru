@@ -1,7 +1,7 @@
 // Service worker for PocketGuru offline-first PWA caching and background sync.
 
-const APP_SHELL_CACHE = "pocketguru-shell-v1";
-const API_CACHE = "pocketguru-api-v1";
+const APP_SHELL_CACHE = "pocketguru-shell-v2";
+const API_CACHE = "pocketguru-api-v2";
 
 const APP_SHELL_ASSETS = [
   "/",
@@ -32,11 +32,21 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+function isDynamicPrivateApiRequest(url) {
+  return (
+    url.pathname.startsWith("/auth") ||
+    url.pathname.startsWith("/students") ||
+    url.pathname === "/health"
+  );
+}
+
 function isCacheableApiRequest(request, url) {
   if (request.method === "GET") {
     return (
       url.pathname === "/lessons" ||
       /^\/lessons\/\d+$/.test(url.pathname) ||
+      /^\/lessons\/\d+\/quiz$/.test(url.pathname) ||
+      /^\/lessons\/\d+\/offline-bundle$/.test(url.pathname) ||
       /^\/lessons\/\d+\/faq$/.test(url.pathname) ||
       /^\/lessons\/\d+\/progress$/.test(url.pathname) ||
       /^\/quizzes\/\d+$/.test(url.pathname)
@@ -117,6 +127,10 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
 
   if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return;
+  }
+
+  if (isDynamicPrivateApiRequest(url)) {
     return;
   }
 

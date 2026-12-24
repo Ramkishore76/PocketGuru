@@ -1,6 +1,6 @@
 ﻿"""Module 5 router: student doubt chatbot, feedback, suggested doubts, and offline FAQ."""
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from models.schemas import (
     DoubtFeedbackRequest,
@@ -10,6 +10,7 @@ from models.schemas import (
     LessonFAQResponse,
     SuggestedDoubtsResponse,
 )
+from services.auth import get_optional_user
 from services.doubt_tutor import (
     DoubtNotFoundError,
     LessonNotFoundError,
@@ -24,13 +25,23 @@ router = APIRouter(tags=["Doubts"])
 
 
 @router.post("/lessons/{lesson_id}/doubts", response_model=DoubtResponse)
-def ask_lesson_doubt(lesson_id: int, payload: DoubtRequest) -> DoubtResponse:
+def ask_lesson_doubt(
+    lesson_id: int,
+    payload: DoubtRequest,
+    current_user: dict | None = Depends(get_optional_user),
+) -> DoubtResponse:
     """Answer a student's question from lesson content at normal or simpler level."""
+    student_id = (
+        current_user["id"]
+        if current_user is not None and current_user["role"] == "student"
+        else None
+    )
     try:
         result = answer_doubt(
             lesson_id=lesson_id,
             question=payload.question,
             level=payload.level,
+            student_id=student_id,
         )
     except LessonNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -57,10 +68,18 @@ def submit_doubt_feedback(
 
 
 @router.get("/lessons/{lesson_id}/suggested-doubts", response_model=SuggestedDoubtsResponse)
-def suggested_doubts(lesson_id: int) -> SuggestedDoubtsResponse:
+def suggested_doubts(
+    lesson_id: int,
+    current_user: dict | None = Depends(get_optional_user),
+) -> SuggestedDoubtsResponse:
     """Generate 3 likely doubts prioritizing weak topics from the latest quiz attempt."""
+    student_id = (
+        current_user["id"]
+        if current_user is not None and current_user["role"] == "student"
+        else None
+    )
     try:
-        result = get_suggested_doubts(lesson_id=lesson_id)
+        result = get_suggested_doubts(lesson_id=lesson_id, student_id=student_id)
     except LessonNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except LLMError as exc:

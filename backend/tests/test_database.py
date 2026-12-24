@@ -144,13 +144,14 @@ def test_jsonb_parameterized_helpers_and_client_uuid_idempotency(
             normalized = " ".join(sql.split()).lower()
 
             if normalized.startswith("insert into attempts"):
-                c_uuid, q_id, l_id, ans, sc, tq, ts = params
+                c_uuid, q_id, l_id, s_id, ans, sc, tq, ts = params
                 if c_uuid not in attempts_by_uuid:
                     attempts_by_uuid[c_uuid] = {
                         "id": len(attempts_by_uuid) + 1,
                         "client_uuid": c_uuid,
                         "quiz_id": q_id,
                         "lesson_id": l_id,
+                        "student_id": s_id,
                         "answers": ans.obj,
                         "score": sc,
                         "total_questions": tq,
@@ -215,8 +216,8 @@ def test_jsonb_parameterized_helpers_and_client_uuid_idempotency(
 
     # Confirm Jsonb wrapper was passed to psycopg.
     insert_params = calls[0][1]
-    assert isinstance(insert_params[3], Jsonb)
-    assert isinstance(insert_params[6], Jsonb)
+    assert isinstance(insert_params[4], Jsonb)
+    assert isinstance(insert_params[7], Jsonb)
 
     # Verify streak helpers
     database.record_activity_day(date(2026, 12, 17))

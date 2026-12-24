@@ -1,4 +1,4 @@
-﻿"""Application configuration loaded from environment variables and .env files."""
+"""Application configuration loaded from environment variables and .env files."""
 
 from pathlib import Path
 import os
@@ -12,7 +12,7 @@ load_dotenv(PROJECT_ROOT / ".env")
 load_dotenv(BACKEND_DIR / ".env", override=True)
 
 GEMINI_API_KEY: str = os.getenv("GEMINI_API_KEY", "").strip()
-GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip()
+GEMINI_MODEL: str = os.getenv("GEMINI_MODEL", "gemini-3.1-flash-lite").strip()
 DATABASE_URL: str = os.getenv("DATABASE_URL", "").strip()
 SCHEMA_PATH: Path = BACKEND_DIR / "schema.sql"
 PROMPTS_DIR: Path = BACKEND_DIR / "prompts"

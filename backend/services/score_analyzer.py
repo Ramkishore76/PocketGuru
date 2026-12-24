@@ -37,6 +37,7 @@ def suggest_next_step(status: str) -> str:
 def submit_quiz_answers(
     quiz_id: int,
     answers: dict[str, int],
+    student_id: int | None = None,
 ) -> dict[str, Any]:
     """Grade student answers, classify topic mastery, persist the attempt, and return review."""
     quiz = database.get_quiz(quiz_id)
@@ -97,7 +98,16 @@ def submit_quiz_answers(
         score=overall_score,
         total_questions=total_questions,
         topic_scores=topic_scores,
+        student_id=student_id,
     )
+
+    if student_id is not None:
+        database.record_student_activity(
+            student_id=student_id,
+            activity_type="quiz_submitted",
+            lesson_id=quiz["lesson_id"],
+            details={"quiz_id": quiz_id, "score": overall_score},
+        )
 
     return {
         "attempt_id": saved["attempt_id"],
@@ -112,13 +122,16 @@ def submit_quiz_answers(
     }
 
 
-def get_lesson_progress(lesson_id: int) -> dict[str, Any]:
+def get_lesson_progress(
+    lesson_id: int,
+    student_id: int | None = None,
+) -> dict[str, Any]:
     """Return chronological quiz attempt history for comparing topic scores over time."""
     lesson = database.get_lesson(lesson_id)
     if lesson is None:
         raise LessonNotFoundError(f"Lesson {lesson_id} not found.")
 
-    attempts = database.list_attempts_for_lesson(lesson_id)
+    attempts = database.list_attempts_for_lesson(lesson_id, student_id=student_id)
     return {
         "lesson_id": lesson_id,
         "lesson_title": lesson["title"],

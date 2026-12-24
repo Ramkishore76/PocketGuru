@@ -1,0 +1,170 @@
+import { useState } from "react";
+import { loginAccount, registerAccount } from "../api/client";
+
+// Separate Student Login / Registration page (role="student").
+export default function StudentLogin({ onAuthenticated, onSwitchToUpdater }) {
+  const [authMode, setAuthMode] = useState("login");
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    setError("");
+
+    const cleanUser = username.trim();
+    if (!cleanUser || !password) {
+      setError("Please enter your username and password.");
+      return;
+    }
+    if (authMode === "register" && !fullName.trim()) {
+      setError("Please enter your full name.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const result =
+        authMode === "login"
+          ? await loginAccount({
+              username: cleanUser,
+              password,
+              role: "student",
+            })
+          : await registerAccount({
+              username: cleanUser,
+              full_name: fullName.trim(),
+              password,
+              role: "student",
+            });
+      onAuthenticated(result);
+    } catch (err) {
+      setError(err.message || "Student login failed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="auth-wrapper">
+      <section className="card">
+        <div className="role-header">
+          <span className="badge-pill">Student Portal</span>
+        </div>
+        <h2 className="section-title">Student Login</h2>
+        <p className="section-subtitle">
+          Sign in to read lesson summaries, take practice quizzes, ask doubts,
+          and save your study history.
+        </p>
+
+        <div className="segmented-control" role="tablist" aria-label="Student auth mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMode === "login"}
+            className={`segment-btn ${authMode === "login" ? "active" : ""}`}
+            onClick={() => {
+              setAuthMode("login");
+              setError("");
+            }}
+          >
+            Sign In
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMode === "register"}
+            className={`segment-btn ${authMode === "register" ? "active" : ""}`}
+            onClick={() => {
+              setAuthMode("register");
+              setError("");
+            }}
+          >
+            New Student
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          {authMode === "register" && (
+            <div className="form-field">
+              <label className="field-label" htmlFor="student-fullname">
+                Full Name
+              </label>
+              <input
+                id="student-fullname"
+                type="text"
+                className="text-input"
+                placeholder="e.g., Aarav Sharma"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                disabled={loading}
+              />
+            </div>
+          )}
+
+          <div className="form-field">
+            <label className="field-label" htmlFor="student-username">
+              Student Username
+            </label>
+            <input
+              id="student-username"
+              type="text"
+              className="text-input"
+              placeholder="e.g., aarav10"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              disabled={loading}
+              autoComplete="username"
+            />
+          </div>
+
+          <div className="form-field">
+            <label className="field-label" htmlFor="student-password">
+              Password
+            </label>
+            <input
+              id="student-password"
+              type="password"
+              className="text-input"
+              placeholder="Enter password (min 4 characters)"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              disabled={loading}
+              autoComplete={
+                authMode === "login" ? "current-password" : "new-password"
+              }
+            />
+          </div>
+
+          {error && (
+            <div className="alert-error" role="alert">
+              {error}
+            </div>
+          )}
+
+          <button type="submit" className="primary-btn" disabled={loading}>
+            {loading && <span className="spinner" aria-hidden="true" />}
+            {loading
+              ? "Signing in..."
+              : authMode === "login"
+              ? "Sign In as Student"
+              : "Create Student Account"}
+          </button>
+        </form>
+      </section>
+
+      <div className="auth-switch-card">
+        <span>Are you a Lesson Updater / Teacher?</span>
+        <button
+          type="button"
+          className="link-btn"
+          onClick={onSwitchToUpdater}
+        >
+          Go to Lesson Updater Login →
+        </button>
+      </div>
+    </div>
+  );
+}

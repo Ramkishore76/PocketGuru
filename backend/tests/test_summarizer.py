@@ -1,4 +1,4 @@
-﻿"""Tests for Module 2 (lesson summarizer, chunk merging, and SQLite caching)."""
+"""Tests for Module 2 (lesson summarizer, chunk merging, and SQLite caching)."""
 
 from pathlib import Path
 import sys
@@ -104,7 +104,14 @@ def test_summarize_sample_lesson_twice_uses_cache(
 def test_long_lesson_summarizes_each_chunk_then_merges(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify multi-chunk lessons summarize each chunk and then merge into one summary."""
+    """Verify short multi-chunk lessons use 1 fast pass, and huge lessons (>18k) merge in parallel."""
+    fast_mock = MagicMock(return_value=_sample_summary_dict(20, "single-pass"))
+    monkeypatch.setattr("services.summarizer.ask_json", fast_mock)
+    fast_result = summarize_chunks(["Chunk 1 content", "Chunk 2 content"], length="short")
+    assert fast_mock.call_count == 1
+    assert fast_result["summary"].startswith("(single-pass)")
+
+    # Huge lesson (>18,000 chars total) triggers parallel chunk summarization + 1 merge call.
     mock_ask_json = MagicMock(
         side_effect=[
             _sample_summary_dict(15, "chunk1"),
@@ -114,7 +121,9 @@ def test_long_lesson_summarizes_each_chunk_then_merges(
     )
     monkeypatch.setattr("services.summarizer.ask_json", mock_ask_json)
 
-    result = summarize_chunks(["Chunk 1 content", "Chunk 2 content"], length="short")
+    huge_chunk_1 = "Photosynthesis converts sunlight into chemical energy. " * 200
+    huge_chunk_2 = "Respiration breaks down glucose to release ATP energy. " * 200
+    result = summarize_chunks([huge_chunk_1, huge_chunk_2], length="short")
     assert mock_ask_json.call_count == 3
     assert result["summary"].startswith("(merged)")
     assert len(result["main_points"]) == 5

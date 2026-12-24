@@ -7,6 +7,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      "/auth": "http://127.0.0.1:8000",
+      "/students": "http://127.0.0.1:8000",
       "/lessons": "http://127.0.0.1:8000",
       "/quizzes": "http://127.0.0.1:8000",
       "/doubts": "http://127.0.0.1:8000",

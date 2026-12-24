@@ -1,4 +1,4 @@
-﻿"""Pydantic request and response schemas for PocketGuru API endpoints."""
+"""Pydantic request and response schemas for PocketGuru API endpoints."""
 
 from typing import Literal
 
@@ -26,13 +26,18 @@ class ErrorResponse(BaseModel):
 
 
 class LessonUploadResponse(BaseModel):
-    """Response returned after uploading and chunking a lesson."""
+    """Response returned after uploading, chunking, and preparing offline assets for a lesson."""
 
     lesson_id: int
     title: str
     source_type: str
     chunk_count: int = Field(..., ge=1)
     preview: str
+    summary_ready: bool = False
+    quiz_id: int | None = None
+    quiz_question_count: int = 0
+    faq_ready: bool = False
+    warnings: list[str] = Field(default_factory=list)
 
 
 class LessonSummaryItem(BaseModel):
@@ -44,6 +49,20 @@ class LessonSummaryItem(BaseModel):
     chunk_count: int
     preview: str
     created_at: str
+    has_summary: bool = False
+    has_quiz: bool = False
+    has_faq: bool = False
+
+
+class LessonPrepareResponse(BaseModel):
+    """Status returned after preparing a lesson's summary, quiz, and offline FAQ."""
+
+    lesson_id: int
+    summary_ready: bool
+    quiz_id: int | None = None
+    quiz_question_count: int = 0
+    faq_ready: bool
+    warnings: list[str] = Field(default_factory=list)
 
 
 class LessonDetailResponse(BaseModel):
@@ -369,3 +388,146 @@ class EncouragementResponse(BaseModel):
     streak_days: int
     badges: list[str]
     source: Literal["llm", "rule_based"]
+
+
+class UserPublic(BaseModel):
+    """Public user profile returned by authentication and history endpoints."""
+
+    id: int
+    username: str
+    full_name: str
+    role: Literal["updater", "student"]
+    created_at: str
+
+
+class RegisterRequest(BaseModel):
+    """Request body for registering a new student or lesson updater account."""
+
+    username: str = Field(..., min_length=3, max_length=50)
+    full_name: str = Field(..., min_length=1, max_length=100)
+    password: str = Field(..., min_length=4, max_length=128)
+    role: Literal["updater", "student"]
+
+    @field_validator("username", "full_name")
+    @classmethod
+    def strip_user_fields(cls, value: str) -> str:
+        """Trim surrounding whitespace and reject blank values."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field must not be empty")
+        return cleaned
+
+
+class LoginRequest(BaseModel):
+    """Request body for role-specific login (student or lesson updater)."""
+
+    username: str = Field(..., min_length=1, max_length=50)
+    password: str = Field(..., min_length=1, max_length=128)
+    role: Literal["updater", "student"]
+
+    @field_validator("username")
+    @classmethod
+    def strip_login_username(cls, value: str) -> str:
+        """Trim whitespace from username."""
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("username must not be empty")
+        return cleaned
+
+
+class AuthResponse(BaseModel):
+    """Authentication response containing session token and user profile."""
+
+    token: str
+    user: UserPublic
+
+
+class StudentAttemptHistoryEntry(BaseModel):
+    """Single quiz attempt entry in a student's history."""
+
+    attempt_id: int
+    quiz_id: int
+    lesson_id: int
+    lesson_title: str
+    score: float
+    total_questions: int
+    topic_scores: dict[str, TopicAnalysisItem]
+    date: str
+
+
+class StudentDoubtHistoryEntry(BaseModel):
+    """Single doubt interaction entry in a student's history."""
+
+    doubt_id: int
+    lesson_id: int | None
+    lesson_title: str | None
+    question: str
+    mode: str
+    explanation: str
+    helpful: bool | None = None
+    date: str
+
+
+class StudentHistoryEvent(BaseModel):
+    """Single timeline activity event recorded for a student."""
+
+    id: int
+    lesson_id: int | None
+    lesson_title: str | None = None
+    activity_type: str
+    details: dict
+    created_at: str
+
+
+class StudentStats(BaseModel):
+    """Aggregated performance stats for a student."""
+
+    total_quizzes: int
+    average_score: float
+    total_doubts: int
+    streak_days: int
+    badges: list[str]
+
+
+class StudentHistoryResponse(BaseModel):
+    """Complete learning history for a single student."""
+
+    student: UserPublic
+    stats: StudentStats
+    attempts: list[StudentAttemptHistoryEntry]
+    doubts: list[StudentDoubtHistoryEntry]
+    timeline: list[StudentHistoryEvent]
+
+
+class StudentOverviewItem(BaseModel):
+    """Compact summary row for a student shown to Lesson Updaters."""
+
+    id: int
+    username: str
+    full_name: str
+    total_quizzes: int
+    average_score: float
+    total_doubts: int
+    streak_days: int
+    last_active: str | None = None
+
+
+class HistoryDeleteResponse(BaseModel):
+    """Confirmation returned after deleting a single student history record."""
+
+    deleted: bool
+    student_id: int
+    record_type: Literal["attempt", "doubt", "timeline", "student"]
+    record_id: int
+
+
+class ClearStudentHistoryResponse(BaseModel):
+    """Counts of records removed when clearing a student's learning history."""
+
+    cleared: bool
+    student_id: int
+    attempts_deleted: int
+    doubts_deleted: int
+    timeline_deleted: int
+    activity_days_deleted: int
+    badges_deleted: int

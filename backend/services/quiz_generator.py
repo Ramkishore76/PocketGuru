@@ -1,4 +1,4 @@
-﻿"""Quiz generation service with difficulty balancing, validation, and SQLite storage."""
+"""Quiz generation service with difficulty balancing, validation, and SQLite storage."""
 
 from functools import lru_cache
 from typing import Any
@@ -111,6 +111,33 @@ def generate_quiz_for_lesson(
     if saved is None:
         raise RuntimeError("Failed to retrieve newly saved quiz from SQLite.")
     return saved
+
+
+def get_or_create_quiz_for_lesson(
+    lesson_id: int,
+    num_questions: int = 10,
+    force_refresh: bool = False,
+) -> dict[str, Any]:
+    """Return the pre-generated quiz for a lesson, or generate a fresh one if missing/forced."""
+    if not force_refresh:
+        lesson = database.get_lesson(lesson_id)
+        if lesson is None:
+            raise LessonNotFoundError(f"Lesson {lesson_id} not found.")
+        existing = database.get_latest_quiz_for_lesson(lesson_id)
+        if existing is not None:
+            return existing
+    return generate_quiz_for_lesson(lesson_id=lesson_id, num_questions=num_questions)
+
+
+def get_latest_quiz_for_lesson(lesson_id: int) -> dict[str, Any]:
+    """Return the latest saved quiz for a lesson or raise QuizNotFoundError."""
+    lesson = database.get_lesson(lesson_id)
+    if lesson is None:
+        raise LessonNotFoundError(f"Lesson {lesson_id} not found.")
+    quiz = database.get_latest_quiz_for_lesson(lesson_id)
+    if quiz is None:
+        raise QuizNotFoundError(f"No quiz prepared yet for lesson {lesson_id}.")
+    return quiz
 
 
 def get_quiz_by_id(quiz_id: int) -> dict[str, Any]:
