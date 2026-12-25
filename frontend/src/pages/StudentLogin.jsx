@@ -2,8 +2,12 @@ import { useState } from "react";
 import { loginAccount, registerAccount } from "../api/client";
 
 // Separate Student Login / Registration page (role="student").
-export default function StudentLogin({ onAuthenticated, onSwitchToUpdater }) {
-  const [authMode, setAuthMode] = useState("login");
+export default function StudentLogin({
+  initialMode = "login",
+  onAuthenticated,
+  onSwitchToUpdater,
+}) {
+  const [authMode, setAuthMode] = useState(initialMode);
   const [fullName, setFullName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");

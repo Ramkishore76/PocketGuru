@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./styles/global.css";
+import "./styles/homepage.css";
 
 // Register PWA service worker for offline app shell and API caching.
 if (typeof window !== "undefined" && "serviceWorker" in navigator) {
