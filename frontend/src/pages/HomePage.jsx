@@ -64,7 +64,7 @@ const FEATURED_COURSES = [
     enrolled: "1,420 students",
     price: "Free",
     isFree: true,
-    image: "/images/course-web.jpg",
+    image: null,
     artVariant: "web",
   },
   {
@@ -258,7 +258,7 @@ export default function HomePage({
         enrolled: lesson.has_quiz ? "Quiz Ready" : "Interactive",
         price: "Free",
         isFree: true,
-        image: idx === 0 ? "/images/course-web.jpg" : null,
+        image: null,
         artVariant: idx % 2 === 0 ? "cyber" : "ai",
         isLiveLesson: true,
       }));
