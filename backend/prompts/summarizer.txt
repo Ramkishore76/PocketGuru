@@ -4,6 +4,7 @@
 
 Rules:
 - Use simple, clear language suitable for school students.
+{format_rules}
 - Output ONLY a valid JSON object with these exact keys:
   - "summary": string, maximum {max_words} words (length mode: "{length}").
   - "key_terms": array of strings, maximum 8 important terms from the lesson.

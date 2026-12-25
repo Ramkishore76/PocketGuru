@@ -15,6 +15,7 @@ router = APIRouter(prefix="/lessons", tags=["Summary"])
 def summarize_lesson(
     lesson_id: int,
     length: str = Query("short", description="Summary length: 'short' or 'detailed'."),
+    force_refresh: bool = Query(False, description="Regenerate summary even if cached."),
     current_user: dict | None = Depends(get_optional_user),
 ) -> SummaryResponse:
     """Return a cached or freshly generated lesson summary."""
@@ -25,7 +26,11 @@ def summarize_lesson(
         )
 
     try:
-        result = get_or_create_summary(lesson_id=lesson_id, length=length)
+        result = get_or_create_summary(
+            lesson_id=lesson_id,
+            length=length,
+            force_refresh=force_refresh,
+        )
     except LessonNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:

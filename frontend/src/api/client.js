@@ -378,7 +378,11 @@ export async function getLesson(lessonId) {
   }
 }
 
-export async function summarizeLesson(lessonId, length = "short") {
+export async function summarizeLesson(
+  lessonId,
+  length = "short",
+  forceRefresh = false
+) {
   if (!isBrowserOnline()) {
     const cached = await getSummaryLocal(lessonId, length);
     if (cached) return { ...cached, cached: true };
@@ -387,7 +391,10 @@ export async function summarizeLesson(lessonId, length = "short") {
     );
   }
 
-  const query = new URLSearchParams({ length });
+  const query = new URLSearchParams({
+    length,
+    ...(forceRefresh ? { force_refresh: "true" } : {}),
+  });
   try {
     const data = await requestJson(
       `/lessons/${lessonId}/summarize?${query.toString()}`,

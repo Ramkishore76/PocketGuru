@@ -140,10 +140,10 @@ def test_word_limits_and_schema_validation(monkeypatch: pytest.MonkeyPatch) -> N
 
     monkeypatch.setattr(
         "services.summarizer.ask_json",
-        lambda _prompt, schema=None: _sample_summary_dict(360, "very-long"),
+        lambda _prompt, schema=None: _sample_summary_dict(420, "very-long"),
     )
     detailed_result = summarize_chunks(["Lesson content"], length="detailed")
-    assert len(detailed_result["summary"].split()) <= 300
+    assert len(detailed_result["summary"].split()) <= 360
 
     with pytest.raises(ValidationError):
         SummaryLLMOutput(

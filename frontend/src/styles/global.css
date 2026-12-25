@@ -938,6 +938,41 @@ body {
   font-size: 0.9rem;
 }
 
+/* Stanza-wise Detailed Summary */
+.stanza-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.stanza-card {
+  background: var(--surface-muted);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 12px;
+  padding: 13px 15px;
+}
+
+.stanza-title {
+  margin: 0 0 8px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.stanza-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stanza-line {
+  margin: 0;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  color: var(--text);
+}
+
 .header-actions {
   display: flex;
   align-items: center;
