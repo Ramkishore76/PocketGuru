@@ -1,7 +1,7 @@
 // Service worker for PocketGuru offline-first PWA caching and background sync.
 
-const APP_SHELL_CACHE = "pocketguru-shell-v9";
-const API_CACHE = "pocketguru-api-v9";
+const APP_SHELL_CACHE = "pocketguru-shell-v10";
+const API_CACHE = "pocketguru-api-v10";
 
 const APP_SHELL_ASSETS = [
   "/",

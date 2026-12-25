@@ -362,13 +362,12 @@ export default function HomePage({
                     </div>
 
                     <div className="ed-course-footer">
-                      <span className="ed-course-price free">Free</span>
                       <button
                         type="button"
-                        className="ed-btn ed-btn-primary ed-btn-sm"
+                        className="ed-btn ed-btn-primary ed-btn-sm full-width"
                         onClick={() => onOpenCourse(course)}
                       >
-                        Start Lesson
+                        Go Learn
                       </button>
                     </div>
                   </div>
