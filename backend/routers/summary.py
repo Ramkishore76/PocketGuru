@@ -1,4 +1,4 @@
-﻿"""Module 2 router: lesson summarization endpoints."""
+"""Module 2 router: lesson summarization endpoints."""
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 

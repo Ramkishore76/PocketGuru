@@ -1,4 +1,4 @@
-﻿"""FastAPI application entrypoint, CORS configuration, pool lifespan, and router registration."""
+"""FastAPI application entrypoint, CORS configuration, pool lifespan, and router registration."""
 
 from contextlib import asynccontextmanager
 import logging

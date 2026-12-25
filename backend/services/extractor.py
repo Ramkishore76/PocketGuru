@@ -1,4 +1,4 @@
-﻿"""Text extraction service for PDFs (PyMuPDF or pypdf fallback), images (pytesseract), and text files."""
+"""Text extraction service for PDFs (PyMuPDF or pypdf fallback), images (pytesseract), and text files."""
 
 import io
 from pathlib import Path
