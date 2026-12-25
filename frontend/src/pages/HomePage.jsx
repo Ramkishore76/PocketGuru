@@ -4,8 +4,6 @@ import {
   ClockIcon,
   FeatureIcon,
   SearchIcon,
-  StarIcon,
-  UsersIcon,
 } from "../components/Icons";
 
 const CATEGORIES = [
@@ -53,87 +51,6 @@ const CATEGORIES = [
   },
 ];
 
-const FEATURED_COURSES = [
-  {
-    id: "featured-web",
-    title: "Modern Web Development & React",
-    instructor: "Prof. Kavitha Nair",
-    category: "Web Development",
-    rating: "4.9",
-    duration: "8 Weeks",
-    enrolled: "1,420 students",
-    price: "Free",
-    isFree: true,
-    image: null,
-    artVariant: "web",
-  },
-  {
-    id: "featured-cn",
-    title: "Computer Networks & Protocols Lab",
-    instructor: "Dr. Arjun Subramanian",
-    category: "Cybersecurity",
-    rating: "4.8",
-    duration: "6 Weeks",
-    enrolled: "980 students",
-    price: "Free",
-    isFree: true,
-    image: null,
-    artVariant: "cyber",
-  },
-  {
-    id: "featured-ai",
-    title: "Foundations of Artificial Intelligence",
-    instructor: "Meera Krishnan",
-    category: "Artificial Intelligence",
-    rating: "4.9",
-    duration: "7 Weeks",
-    enrolled: "1,850 students",
-    price: "Free",
-    isFree: true,
-    image: null,
-    artVariant: "ai",
-  },
-  {
-    id: "featured-ds",
-    title: "Data Science & Practical Analytics",
-    instructor: "Rohan Deshmukh",
-    category: "Data Science",
-    rating: "4.7",
-    duration: "6 Weeks",
-    enrolled: "1,120 students",
-    price: "Free",
-    isFree: true,
-    image: null,
-    artVariant: "data",
-  },
-  {
-    id: "featured-prog",
-    title: "Python & Problem Solving Mastery",
-    instructor: "Ananya Iyer",
-    category: "Programming",
-    rating: "4.8",
-    duration: "5 Weeks",
-    enrolled: "2,040 students",
-    price: "Free",
-    isFree: true,
-    image: null,
-    artVariant: "programming",
-  },
-  {
-    id: "featured-ux",
-    title: "UI/UX Design for Modern Apps",
-    instructor: "Siddharth Menon",
-    category: "UI/UX Design",
-    rating: "4.8",
-    duration: "4 Weeks",
-    enrolled: "790 students",
-    price: "Free",
-    isFree: true,
-    image: null,
-    artVariant: "design",
-  },
-];
-
 const WHY_CHOOSE_US = [
   {
     icon: "pace",
@@ -173,46 +90,13 @@ const WHY_CHOOSE_US = [
   },
 ];
 
-const TESTIMONIALS = [
-  {
-    name: "Priya Dharshini",
-    course: "Computer Networks & Protocols",
-    initials: "PD",
-    avatarTone: "blue",
-    rating: 5,
-    quote:
-      "The 4-line topic stanzas made huge PDF manuals so easy to revise before exams, even when my hostel Wi-Fi dropped.",
-  },
-  {
-    name: "Aarav Sharma",
-    course: "Modern Web Development",
-    initials: "AS",
-    avatarTone: "purple",
-    rating: 5,
-    quote:
-      "Quizzes being ready right after lesson upload saves so much time. Seeing weak and strong topics keeps me focused.",
-  },
-  {
-    name: "Keerthana Raj",
-    course: "Foundations of Artificial Intelligence",
-    initials: "KR",
-    avatarTone: "indigo",
-    rating: 5,
-    quote:
-      "Asking doubts offline and getting instant explanations straight from the saved lesson notes feels like a real pocket tutor.",
-  },
-];
-
 function CourseArtwork({ variant }) {
   const configs = {
-    cyber: { icon: "cyber", label: "Networks & Security", cls: "art-cyber" },
-    ai: { icon: "ai", label: "Smart AI Learning", cls: "art-ai" },
-    data: { icon: "data", label: "Analytics & Insights", cls: "art-data" },
-    programming: { icon: "programming", label: "Code & Logic", cls: "art-prog" },
-    design: { icon: "design", label: "Creative UI/UX", cls: "art-design" },
-    web: { icon: "web", label: "Modern Web", cls: "art-web" },
+    pdf: { icon: "cyber", label: "PDF Lesson", cls: "art-cyber" },
+    text: { icon: "programming", label: "Text Notes", cls: "art-prog" },
+    image: { icon: "design", label: "Image Notes", cls: "art-design" },
   };
-  const cfg = configs[variant] || configs.web;
+  const cfg = configs[variant] || configs.pdf;
   return (
     <div className={`ed-course-art ${cfg.cls}`} aria-hidden="true">
       <div className="ed-art-orb ed-art-orb-1" />
@@ -225,8 +109,8 @@ function CourseArtwork({ variant }) {
   );
 }
 
-// Modern, responsive EdTech homepage preserving PocketGuru's existing logic, auth, and live lessons.
-// Note: intentionally omits any statistics section or numerical achievement counters.
+// Modern, responsive EdTech homepage displaying ONLY real manually uploaded courses/lessons.
+// Contains no demo courses, no demo user testimonials, and no statistics/counters section.
 export default function HomePage({
   liveLessons = [],
   onStartLearning,
@@ -238,53 +122,47 @@ export default function HomePage({
 }) {
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Blend real uploaded PocketGuru lessons (when available) with curated showcase courses.
-  const allCourses = useMemo(() => {
-    const mappedLive = (Array.isArray(liveLessons) ? liveLessons : [])
-      .slice(0, 3)
-      .map((lesson, idx) => ({
+  // Strictly display real courses/lessons stored in the database.
+  const courses = useMemo(
+    () =>
+      (Array.isArray(liveLessons) ? liveLessons : []).map((lesson) => ({
         id: `live-${lesson.id}`,
         lessonObj: lesson,
         title: lesson.title,
-        instructor: "PocketGuru Faculty",
-        category:
-          lesson.source_type === "pdf"
-            ? "Cybersecurity"
-            : "Programming",
-        rating: "4.9",
-        duration: `${Math.max(1, Number(lesson.chunk_count || 1))} ${
+        preview: lesson.preview || "",
+        sourceType: String(lesson.source_type || "text").toLowerCase(),
+        sectionsLabel: `${Math.max(1, Number(lesson.chunk_count || 1))} ${
           Number(lesson.chunk_count || 1) === 1 ? "Section" : "Sections"
         }`,
-        enrolled: lesson.has_quiz ? "Quiz Ready" : "Interactive",
-        price: "Free",
-        isFree: true,
-        image: null,
-        artVariant: idx % 2 === 0 ? "cyber" : "ai",
-        isLiveLesson: true,
-      }));
-
-    // Keep grid clean with unique titles (show live uploaded lessons first if any).
-    const seen = new Set(mappedLive.map((c) => c.title.toLowerCase()));
-    const rest = FEATURED_COURSES.filter(
-      (c) => !seen.has(c.title.toLowerCase())
-    );
-    return [...mappedLive, ...rest].slice(0, 6);
-  }, [liveLessons]);
+        readyLabel:
+          lesson.has_summary && lesson.has_quiz && lesson.has_faq
+            ? "Offline Ready"
+            : lesson.has_quiz
+            ? "Quiz Ready"
+            : "Lesson Available",
+      })),
+    [liveLessons]
+  );
 
   const filteredCourses = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return allCourses.filter((course) => {
-      const catMatch =
-        !selectedCategory || course.category === selectedCategory;
-      if (!catMatch) return false;
-      if (!q) return true;
-      return (
-        course.title.toLowerCase().includes(q) ||
-        course.instructor.toLowerCase().includes(q) ||
-        course.category.toLowerCase().includes(q)
-      );
+    const cat = (selectedCategory || "").trim().toLowerCase();
+    return courses.filter((course) => {
+      const hay = `${course.title} ${course.preview}`.toLowerCase();
+      if (q && !hay.includes(q)) return false;
+      if (cat && !hay.includes(cat)) {
+        // Match closely related keywords for common categories.
+        if (
+          cat === "cybersecurity" &&
+          /(network|protocol|tcp|udp|security|arp|dns|http|crc)/.test(hay)
+        ) {
+          return true;
+        }
+        return false;
+      }
+      return true;
     });
-  }, [allCourses, searchQuery, selectedCategory]);
+  }, [courses, searchQuery, selectedCategory]);
 
   function handleSearchSubmit(event) {
     event.preventDefault();
@@ -320,7 +198,7 @@ export default function HomePage({
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search courses, topics, or skills..."
+                placeholder="Search uploaded courses or topics..."
                 aria-label="Search courses"
               />
               <button type="submit" className="ed-btn ed-btn-primary">
@@ -378,8 +256,7 @@ export default function HomePage({
             <span className="ed-section-tag">Discover Topics</span>
             <h2 className="ed-section-title">Popular Course Categories</h2>
             <p className="ed-section-subtitle">
-              Choose a learning path designed to build practical skills step by
-              step.
+              Filter uploaded courses by subject area.
             </p>
           </div>
 
@@ -410,16 +287,15 @@ export default function HomePage({
         </div>
       </section>
 
-      {/* Featured Courses */}
+      {/* Published Courses (Strictly real manually uploaded lessons) */}
       <section id="courses" className="ed-section">
         <div className="ed-container">
           <div className="ed-section-header ed-header-row">
             <div>
-              <span className="ed-section-tag">Top Picks</span>
-              <h2 className="ed-section-title">Featured Courses</h2>
+              <span className="ed-section-tag">Available Now</span>
+              <h2 className="ed-section-title">Published Courses</h2>
               <p className="ed-section-subtitle">
-                Interactive lessons complete with summaries, quizzes, and doubt
-                support.
+                Courses and lessons uploaded by your Lesson Updaters.
               </p>
             </div>
 
@@ -440,76 +316,59 @@ export default function HomePage({
           {filteredCourses.length === 0 ? (
             <div className="ed-empty-courses">
               <p>
-                No courses matched your filter. Try another search term or view
-                all courses.
+                {courses.length === 0
+                  ? "No courses have been uploaded yet. Once a Lesson Updater adds a lesson, it will appear here automatically."
+                  : "No uploaded courses matched your search or category filter."}
               </p>
-              <button
-                type="button"
-                className="ed-btn ed-btn-primary"
-                onClick={() => {
-                  onSelectCategory("");
-                  setSearchQuery("");
-                }}
-              >
-                Show All Courses
-              </button>
+              {courses.length > 0 && (
+                <button
+                  type="button"
+                  className="ed-btn ed-btn-primary"
+                  onClick={() => {
+                    onSelectCategory("");
+                    setSearchQuery("");
+                  }}
+                >
+                  Show All Uploaded Courses
+                </button>
+              )}
             </div>
           ) : (
             <div className="ed-courses-grid">
               {filteredCourses.map((course) => (
                 <article key={course.id} className="ed-course-card">
                   <div className="ed-course-thumb">
-                    {course.image ? (
-                      <img
-                        src={course.image}
-                        alt={course.title}
-                        className="ed-course-img"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <CourseArtwork variant={course.artVariant} />
-                    )}
+                    <CourseArtwork variant={course.sourceType} />
                     <span className="ed-course-badge">
-                      {course.isLiveLesson ? "Uploaded Lesson" : course.category}
+                      {course.sourceType.toUpperCase()}
                     </span>
                   </div>
 
                   <div className="ed-course-body">
                     <h3 className="ed-course-title">{course.title}</h3>
-                    <p className="ed-course-instructor">{course.instructor}</p>
-
-                    <div className="ed-course-rating">
-                      <span className="ed-rating-num">{course.rating}</span>
-                      <span className="ed-stars" aria-label={`${course.rating} out of 5 stars`}>
-                        {[1, 2, 3, 4, 5].map((s) => (
-                          <StarIcon key={s} size={14} filled />
-                        ))}
-                      </span>
-                    </div>
+                    <p className="ed-course-instructor">
+                      {course.preview
+                        ? `${course.preview.slice(0, 110)}${
+                            course.preview.length > 110 ? "..." : ""
+                          }`
+                        : "Manually uploaded lesson"}
+                    </p>
 
                     <div className="ed-course-meta">
                       <span>
-                        <ClockIcon size={14} /> {course.duration}
+                        <ClockIcon size={14} /> {course.sectionsLabel}
                       </span>
-                      <span>
-                        <UsersIcon size={14} /> {course.enrolled}
-                      </span>
+                      <span>{course.readyLabel}</span>
                     </div>
 
                     <div className="ed-course-footer">
-                      <span
-                        className={`ed-course-price ${
-                          course.isFree ? "free" : ""
-                        }`}
-                      >
-                        {course.price}
-                      </span>
+                      <span className="ed-course-price free">Free</span>
                       <button
                         type="button"
                         className="ed-btn ed-btn-primary ed-btn-sm"
                         onClick={() => onOpenCourse(course)}
                       >
-                        Enroll Now
+                        Start Lesson
                       </button>
                     </div>
                   </div>
@@ -546,42 +405,6 @@ export default function HomePage({
         </div>
       </section>
 
-      {/* Student Testimonials */}
-      <section className="ed-section">
-        <div className="ed-container">
-          <div className="ed-section-header">
-            <span className="ed-section-tag">Learner Voices</span>
-            <h2 className="ed-section-title">Student Testimonials</h2>
-            <p className="ed-section-subtitle">
-              Hear how students use PocketGuru to revise faster and build real
-              confidence.
-            </p>
-          </div>
-
-          <div className="ed-testimonials-grid">
-            {TESTIMONIALS.map((t) => (
-              <article key={t.name} className="ed-testimonial-card">
-                <div className="ed-stars" aria-label={`${t.rating} stars`}>
-                  {[1, 2, 3, 4, 5].map((s) => (
-                    <StarIcon key={s} size={15} filled={s <= t.rating} />
-                  ))}
-                </div>
-                <p className="ed-testimonial-quote">&ldquo;{t.quote}&rdquo;</p>
-                <div className="ed-testimonial-author">
-                  <div className={`ed-avatar avatar-${t.avatarTone}`} aria-hidden="true">
-                    {t.initials}
-                  </div>
-                  <div>
-                    <strong>{t.name}</strong>
-                    <span>{t.course}</span>
-                  </div>
-                </div>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* Call to Action */}
       <section className="ed-cta-section">
         <div className="ed-container">
@@ -590,8 +413,8 @@ export default function HomePage({
             <div className="ed-cta-orb ed-cta-orb-2" aria-hidden="true" />
             <h2 className="ed-cta-title">Your Learning Journey Starts Here!</h2>
             <p className="ed-cta-desc">
-              Join thousands of learners and start building the skills you need
-              for tomorrow.
+              Sign in or create your free student account to access uploaded
+              courses, practice quizzes, and saved study history.
             </p>
             <button
               type="button"
