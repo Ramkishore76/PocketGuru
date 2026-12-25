@@ -17,6 +17,7 @@ import StudentLogin from "./pages/StudentLogin";
 import Summary from "./pages/Summary";
 import UpdaterLogin from "./pages/UpdaterLogin";
 import UploadLesson from "./pages/UploadLesson";
+import UploadStatus from "./pages/UploadStatus";
 
 function getInitialRoute() {
   if (typeof window === "undefined") return "home";
@@ -42,13 +43,18 @@ function pushRoute(routePath) {
 }
 
 // Root React component combining the modern EdTech homepage with PocketGuru's
-// existing separate Student / Lesson Updater logins, offline sync, and history management.
+// dedicated Student workspace and isolated Lesson Updater Console
+// (Courses & Manage Lessons, Upload Status, Student History).
 export default function App() {
   const [authUser, setAuthUser] = useState(() => getStoredAuth()?.user || null);
   const [checkingSession, setCheckingSession] = useState(() =>
     Boolean(getStoredAuth())
   );
-  const [route, setRoute] = useState(() => getInitialRoute());
+  const [route, setRoute] = useState(() => {
+    const stored = getStoredAuth()?.user;
+    if (stored?.role === "updater") return "workspace";
+    return getInitialRoute();
+  });
   const [studentAuthInitialMode, setStudentAuthInitialMode] = useState("login");
   const [selectedCategory, setSelectedCategory] = useState("");
   const [liveLessons, setLiveLessons] = useState([]);
@@ -56,6 +62,7 @@ export default function App() {
   const [selectedLesson, setSelectedLesson] = useState(null);
   const [view, setView] = useState("lessons");
   const [quizResult, setQuizResult] = useState(null);
+  const [lastUploadResult, setLastUploadResult] = useState(null);
 
   useEffect(() => {
     const cleanup = initOfflineSync();
@@ -74,6 +81,9 @@ export default function App() {
         const verifiedUser = await fetchCurrentUser();
         if (active) {
           setAuthUser(verifiedUser);
+          if (verifiedUser?.role === "updater") {
+            setRoute("workspace");
+          }
         }
       } catch {
         // Keep stored profile if unreachable so offline mode keeps working.
@@ -87,8 +97,9 @@ export default function App() {
     };
   }, []);
 
-  // Load real uploaded lessons for the homepage Featured Courses section.
+  // Load real uploaded lessons for the public/student homepage Featured Courses section.
   useEffect(() => {
+    if (authUser?.role === "updater") return undefined;
     let active = true;
     listLessons()
       .then((items) => {
@@ -106,11 +117,15 @@ export default function App() {
 
   useEffect(() => {
     function handlePopState() {
+      if (authUser?.role === "updater") {
+        setRoute("workspace");
+        return;
+      }
       setRoute(getInitialRoute());
     }
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [authUser]);
 
   const scrollToTop = () => {
     if (typeof window !== "undefined") {
@@ -119,10 +134,19 @@ export default function App() {
   };
 
   const goHome = useCallback(() => {
+    if (authUser?.role === "updater") {
+      setRoute("workspace");
+      setView("lessons");
+      setSelectedLesson(null);
+      setQuizResult(null);
+      pushRoute("/updater");
+      scrollToTop();
+      return;
+    }
     setRoute("home");
     pushRoute("/");
     scrollToTop();
-  }, []);
+  }, [authUser]);
 
   const navigateToSection = useCallback((sectionId) => {
     setRoute("home");
@@ -145,6 +169,15 @@ export default function App() {
   const openUpdaterAuth = useCallback(() => {
     setRoute("updater-login");
     pushRoute("/updater-login");
+    scrollToTop();
+  }, []);
+
+  const selectUpdaterView = useCallback((nextView) => {
+    setRoute("workspace");
+    setView(nextView);
+    setSelectedLesson(null);
+    setQuizResult(null);
+    pushRoute("/updater");
     scrollToTop();
   }, []);
 
@@ -178,6 +211,7 @@ export default function App() {
     setAuthUser(null);
     setSelectedLesson(null);
     setQuizResult(null);
+    setLastUploadResult(null);
     setView("lessons");
     const target = lastRole === "updater" ? "updater-login" : "student-login";
     setStudentAuthInitialMode("login");
@@ -207,6 +241,16 @@ export default function App() {
   );
 
   function openLessonSummary(lesson) {
+    if (lesson?.prepSummary) {
+      setLastUploadResult({
+        title: lesson.title,
+        summary_ready: lesson.prepSummary.summaryReady,
+        quiz_id: lesson.prepSummary.quizQuestionCount > 0 ? true : null,
+        quiz_question_count: lesson.prepSummary.quizQuestionCount,
+        faq_ready: lesson.prepSummary.faqReady,
+        warnings: lesson.prepSummary.warnings || [],
+      });
+    }
     setSelectedLesson(lesson);
     setQuizResult(null);
     setView("summary");
@@ -215,16 +259,20 @@ export default function App() {
 
   const isUpdater = authUser?.role === "updater";
   const isHistoryView = view === "history";
+  const isStatusView = view === "status";
   const showHome =
-    route === "home" || (!authUser && route === "workspace" && !checkingSession);
+    !isUpdater &&
+    (route === "home" || (!authUser && route === "workspace" && !checkingSession));
   const showAuth =
     !authUser && (route === "student-login" || route === "updater-login");
-  const showWorkspace = authUser && route === "workspace";
+  const showWorkspace = authUser && (route === "workspace" || isUpdater);
 
   return (
     <div className="app-shell">
       <Navbar
         authUser={authUser}
+        updaterView={view}
+        onSelectUpdaterView={selectUpdaterView}
         onGoHome={goHome}
         onNavigateSection={navigateToSection}
         onGoLogin={() => openStudentAuth("login")}
@@ -256,7 +304,7 @@ export default function App() {
           />
         </main>
       ) : (
-        <main className="main-container">
+        <main className={`main-container ${isUpdater ? "updater-container" : ""}`}>
           {checkingSession ? (
             <section className="card">
               <div className="loading-box" role="status">
@@ -303,48 +351,85 @@ export default function App() {
             </>
           ) : showWorkspace ? (
             <>
-              <div className="workspace-banner">
-                <div className="user-pill">
-                  <span
-                    className={`role-dot ${isUpdater ? "updater" : "student"}`}
-                    aria-hidden="true"
-                  />
-                  <span className="user-name">{authUser.full_name}</span>
-                  <span
-                    className={`badge-pill ${isUpdater ? "updater-pill" : ""}`}
+              {isUpdater ? (
+                <nav
+                  className="top-nav updater-top-nav"
+                  aria-label="Lesson Updater console"
+                >
+                  <button
+                    type="button"
+                    className={`nav-tab ${
+                      !isHistoryView && !isStatusView ? "active updater-active" : ""
+                    }`}
+                    onClick={() => selectUpdaterView("lessons")}
                   >
-                    {isUpdater ? "Lesson Updater" : "Student"}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="ghost-btn"
-                  onClick={goHome}
-                >
-                  ← Back to Home
-                </button>
-              </div>
+                    Courses &amp; Manage Lessons
+                  </button>
+                  <button
+                    type="button"
+                    className={`nav-tab ${
+                      isStatusView ? "active updater-active" : ""
+                    }`}
+                    onClick={() => selectUpdaterView("status")}
+                  >
+                    Upload Status
+                  </button>
+                  <button
+                    type="button"
+                    className={`nav-tab ${
+                      isHistoryView ? "active updater-active" : ""
+                    }`}
+                    onClick={() => selectUpdaterView("history")}
+                  >
+                    Student History
+                  </button>
+                </nav>
+              ) : (
+                <>
+                  <div className="workspace-banner">
+                    <div className="user-pill">
+                      <span className="role-dot student" aria-hidden="true" />
+                      <span className="user-name">{authUser.full_name}</span>
+                      <span className="badge-pill">Student</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="ghost-btn"
+                      onClick={goHome}
+                    >
+                      ← Back to Home
+                    </button>
+                  </div>
 
-              <nav className="top-nav" aria-label="Workspace navigation">
-                <button
-                  type="button"
-                  className={`nav-tab ${!isHistoryView ? "active" : ""}`}
-                  onClick={() => {
-                    setView("lessons");
-                    setSelectedLesson(null);
-                    setQuizResult(null);
-                  }}
-                >
-                  {isUpdater ? "Manage Lessons" : "Lessons"}
-                </button>
-                <button
-                  type="button"
-                  className={`nav-tab ${isHistoryView ? "active" : ""}`}
-                  onClick={() => setView("history")}
-                >
-                  {isUpdater ? "Student History" : "My History"}
-                </button>
-              </nav>
+                  <nav className="top-nav" aria-label="Student navigation">
+                    <button
+                      type="button"
+                      className={`nav-tab ${!isHistoryView ? "active" : ""}`}
+                      onClick={() => {
+                        setView("lessons");
+                        setSelectedLesson(null);
+                        setQuizResult(null);
+                      }}
+                    >
+                      Lessons
+                    </button>
+                    <button
+                      type="button"
+                      className={`nav-tab ${isHistoryView ? "active" : ""}`}
+                      onClick={() => setView("history")}
+                    >
+                      My History
+                    </button>
+                  </nav>
+                </>
+              )}
+
+              {view === "status" && isUpdater && (
+                <UploadStatus
+                  lastUploadResult={lastUploadResult}
+                  onOpenLesson={openLessonSummary}
+                />
+              )}
 
               {view === "history" && <StudentHistory role={authUser.role} />}
 
@@ -361,7 +446,7 @@ export default function App() {
                 />
               )}
 
-              {view === "doubts" && selectedLesson && (
+              {view === "doubts" && selectedLesson && !isUpdater && (
                 <DoubtChat
                   lesson={selectedLesson}
                   onBack={() => setView("summary")}
@@ -391,24 +476,15 @@ export default function App() {
                 />
               )}
 
-              {(view === "lessons" || (!isHistoryView && !selectedLesson)) && (
+              {(view === "lessons" ||
+                (!isHistoryView && !isStatusView && !selectedLesson)) && (
                 <UploadLesson
                   role={authUser.role}
                   onLessonReady={openLessonSummary}
                 />
               )}
             </>
-          ) : (
-            <HomePage
-              liveLessons={liveLessons}
-              selectedCategory={selectedCategory}
-              onSelectCategory={setSelectedCategory}
-              onStartLearning={goMyLearning}
-              onExploreCourses={() => navigateToSection("courses")}
-              onOpenCourse={handleOpenCourse}
-              onSignUpFree={() => openStudentAuth("register")}
-            />
-          )}
+          ) : null}
         </main>
       )}
     </div>

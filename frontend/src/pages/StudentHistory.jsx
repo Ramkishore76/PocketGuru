@@ -401,12 +401,12 @@ export default function StudentHistory({ role }) {
           </div>
         )}
 
-        <section className="card">
+      <section className="card">
           <div className="filter-bar">
             <input
               type="search"
               className="text-input"
-              placeholder="Search student name or username..."
+              placeholder="Search student by name..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search students"
@@ -457,8 +457,7 @@ export default function StudentHistory({ role }) {
                   >
                     <div className="lesson-item-header">
                       <span className="lesson-item-title">
-                        {stu.full_name}{" "}
-                        <span className="muted-handle">@{stu.username}</span>
+                        {stu.full_name}
                       </span>
                       <span className="badge-pill">
                         Avg {stu.average_score}%
@@ -499,7 +498,9 @@ export default function StudentHistory({ role }) {
             </button>
           )}
           <span className="badge-pill">
-            {history.student.full_name} (@{history.student.username})
+            {isUpdater
+              ? history.student.full_name
+              : `${history.student.full_name} (@${history.student.username})`}
           </span>
         </div>
 

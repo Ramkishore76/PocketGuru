@@ -1066,7 +1066,55 @@
   color: #94a3b8;
 }
 
-/* Workspace Banner */
+/* Updater Console & Upload Status Enhancements */
+.ed-nav-active {
+  background: #ccfbf1;
+  color: #0f766e;
+  font-weight: 600;
+}
+
+.ed-user-chip {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #1e293b;
+  background: #f1f5f9;
+  padding: 6px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.updater-container {
+  max-width: 780px;
+}
+
+.updater-top-nav {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.nav-tab.updater-active {
+  background: #ccfbf1;
+  color: #0f766e;
+}
+
+.status-summary-grid {
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 14px;
+}
+
+.status-row-card {
+  background: var(--surface);
+}
+
+@media (max-width: 600px) {
+  .updater-top-nav {
+    grid-template-columns: 1fr;
+  }
+
+  .ed-user-chip {
+    display: none;
+  }
+}
+
 .workspace-banner {
   background: #ffffff;
   border: 1px solid #e5e7f5;
