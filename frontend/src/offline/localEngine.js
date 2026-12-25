@@ -1,5 +1,5 @@
-// On-device score analysis, rule-based encouragement, and offline doubt tutor
-// (works 100% without internet using cached lesson content, summaries, and FAQs).
+// On-device score analysis, rule-based encouragement, and BM25/IDF offline doubt tutor
+// (works 100% without internet using cached FAQs, quiz explanations, summaries, and lesson notes).
 
 const TOPIC_SUGGESTIONS = {
   weak: "Re-read that summary section and practice 5 easy questions.",
@@ -9,41 +9,72 @@ const TOPIC_SUGGESTIONS = {
 };
 
 const STOP_WORDS = new Set([
-  "a", "an", "and", "are", "as", "at", "be", "by", "can", "do", "does", "for",
-  "from", "how", "i", "in", "is", "it", "me", "my", "of", "on", "or", "tell",
-  "that", "the", "this", "to", "what", "when", "where", "which", "who", "why",
-  "will", "with", "about", "explain", "mean", "means", "meaning", "give",
-  "please", "help", "understand", "example", "between",
+  "a", "about", "above", "all", "also", "an", "and", "any", "are", "as", "at",
+  "be", "been", "being", "between", "both", "brief", "briefly", "but", "by",
+  "called", "can", "could", "define", "definition", "describe", "detail",
+  "details", "did", "difference", "different", "do", "does", "done", "each",
+  "example", "examples", "explain", "find", "for", "from", "get", "give", "has",
+  "have", "help", "how", "i", "in", "into", "is", "it", "its", "just", "know",
+  "like", "list", "make", "makes", "many", "me", "mean", "meaning", "means",
+  "more", "most", "much", "my", "name", "need", "note", "notes", "not", "of",
+  "on", "only", "or", "other", "our", "out", "please", "purpose", "role",
+  "said", "same", "short", "should", "show", "simple", "simpler", "some",
+  "state", "such", "take", "tell", "than", "that", "the", "their", "them",
+  "then", "there", "these", "they", "this", "those", "to", "two", "type",
+  "types", "understand", "use", "used", "uses", "using", "very", "vs", "want",
+  "was", "we", "were", "what", "when", "where", "which", "while", "who", "why",
+  "will", "with", "work", "working", "works", "would", "write", "you", "your",
 ]);
 
-function tokenize(text) {
+function lightStem(word) {
+  if (word.length <= 3) return word;
+  if (word.endsWith("ies") && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (word.endsWith("ing") && word.length > 5) return word.slice(0, -3);
+  if (word.endsWith("ers") && word.length > 5) return word.slice(0, -3);
+  if (word.endsWith("es") && word.length > 4 && !word.endsWith("ses")) {
+    return word.slice(0, -2);
+  }
+  if (word.endsWith("ed") && word.length > 4) return word.slice(0, -2);
+  if (word.endsWith("s") && !word.endsWith("ss") && word.length > 3) {
+    return word.slice(0, -1);
+  }
+  return word;
+}
+
+function normalizeText(text) {
   return String(text || "")
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, " ")
-    .split(/\s+/)
+    .replace(/tcp\s+dump/g, "tcpdump")
+    .replace(/ns[\s-]+2/g, "ns2")
+    .replace(/ip[\s-]+config/g, "ipconfig")
+    .replace(/ns[\s-]+lookup/g, "nslookup")
+    .replace(/trace[\s-]+route/g, "traceroute")
+    .replace(/net[\s-]+stat/g, "netstat")
+    .replace(/if[\s-]+config/g, "ifconfig")
+    .replace(/check[\s-]+sum/g, "checksum")
+    .replace(/sub[\s-]+net/g, "subnet")
+    .replace(/[^a-z0-9\s-]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function tokenize(text) {
+  return normalizeText(text)
+    .split(" ")
+    .map((t) => t.replace(/^-+|-+$/g, ""))
     .filter((token) => token.length >= 2 && !STOP_WORDS.has(token));
 }
 
-function overlapScore(queryTokens, queryText, candidateText) {
-  if (!candidateText) return 0;
-  const candLower = String(candidateText).toLowerCase();
-  const candTokens = new Set(tokenize(candLower));
-  let score = 0;
+function stemTokens(tokens) {
+  return tokens.map(lightStem);
+}
 
-  for (const qt of queryTokens) {
-    if (candTokens.has(qt)) {
-      score += 2;
-    } else if (qt.length >= 4 && candLower.includes(qt)) {
-      score += 1;
-    }
-  }
+function uniqueTokens(tokens) {
+  return Array.from(new Set(tokens));
+}
 
-  const cleanedQuery = queryText.toLowerCase().trim();
-  if (cleanedQuery.length >= 5 && candLower.includes(cleanedQuery)) {
-    score += 4;
-  }
-
-  return score;
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function simplifySentence(text) {
@@ -52,146 +83,461 @@ function simplifySentence(text) {
   const sentences = cleaned.split(/(?<=[.!?])\s+/).filter(Boolean);
   if (sentences.length === 0) return cleaned;
   const first = sentences[0];
-  if (first.length <= 180) return first;
-  return `${first.slice(0, 177).trimEnd()}...`;
+  if (first.length <= 200) return first;
+  return `${first.slice(0, 197).trimEnd()}...`;
 }
 
-function splitIntoSentences(text) {
+function isBoilerplateOrCode(text) {
+  const s = String(text || "").trim();
+  if (s.length < 22) return true;
+  if (/^(vision|mission|peos?|pos?|psos?|department of|academic year|aim:|date:|ex\.?no|output:|result:|algorithm:|program:|build successful|total time:|run:|enter\s+(the|your)|input:|sample\s+(input|output))/i.test(s)) {
+    return true;
+  }
+  if (/build successful|total time:\s*\d|getlength\(\)|getdata\(\)|getbytes\(\)|datagrampacket|datagramsocket|new\s+datagram|new\s+socket|new\s+serversocket|new\s+scanner|bufferedreader|inputstreamreader|printstream|system\.out|system\.in|println\(|printf\(|throws\s+ioexception|public\s+static\s+void|public\s+class|import\s+java\.|catch\s*\(|string\s+args|\b\w+\.\w+\(.*\);/i.test(s)) {
+    return true;
+  }
+  if (/^(import\s+|public\s+|private\s+|protected\s+|try\s*\{|catch\s*\(|finally\s*\{|\}\s*$|\/\/|\/\*|\*\/)/i.test(s)) {
+    return true;
+  }
+  // Skip lines ending with code punctuation/assignment or containing obvious code syntax
+  if (/[;{}=]$/.test(s) && !/\.$/.test(s)) return true;
+  if (/\w+\s*=\s*new\s+/.test(s) || /\(\)\s*;/.test(s)) return true;
+  // Skip lines that are mostly punctuation/code symbols or numbers
+  const alphaCount = (s.match(/[a-zA-Z]/g) || []).length;
+  if (alphaCount / s.length < 0.5) return true;
+  return false;
+}
+
+function isExercisePrompt(text) {
+  return /^(write\s+a\s+(code|program|java)|to\s+write\s+a\s+(code|program|java)|to\s+implement\s+|learn\s+to\s+use\s+commands|capture\s+ping|simulate\s+using|study\s+of\s+|simulation\s+of\s+)/i.test(
+    String(text || "").trim()
+  );
+}
+
+function cleanPassageText(text) {
   return String(text || "")
+    .replace(/[\uf0b7\u2022\u25cf\u25aa]+/g, " ")
     .replace(/\s+/g, " ")
-    .split(/(?<=[.!?])\s+/)
-    .map((s) => s.trim())
-    .filter((s) => s.length >= 20);
+    .trim();
+}
+
+function buildNotePassages(lesson) {
+  const rawChunks =
+    Array.isArray(lesson?.chunks) && lesson.chunks.length > 0
+      ? lesson.chunks
+      : lesson?.content
+      ? [lesson.content]
+      : [];
+
+  const passages = [];
+  for (const chunk of rawChunks) {
+    const lines = String(chunk || "")
+      .replace(/\r\n/g, "\n")
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    let currentHeading = "";
+    let buffer = [];
+
+    const flush = () => {
+      if (!buffer.length) return;
+      const body = buffer.join(" ").replace(/\s+/g, " ").trim();
+      buffer = [];
+      if (isBoilerplateOrCode(body)) return;
+
+      // Split oversized paragraphs into clean 2-3 sentence passages while keeping heading.
+      const sentences = body
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter((s) => s.length >= 18 && !isBoilerplateOrCode(s));
+
+      if (!sentences.length) return;
+
+      for (let i = 0; i < sentences.length; i += 2) {
+        const slice = cleanPassageText(sentences.slice(i, i + 2).join(" "));
+        const text =
+          slice.length > 520 ? `${slice.slice(0, 517).trimEnd()}...` : slice;
+        if (isBoilerplateOrCode(text)) continue;
+        passages.push({
+          origin: "Lesson Notes",
+          heading: currentHeading,
+          text,
+          searchText: currentHeading ? `${currentHeading}: ${text}` : text,
+          sourcePriority: isExercisePrompt(text) ? 0.55 : 1.0,
+        });
+      }
+    };
+
+    for (const line of lines) {
+      // Detect short section headings like "Tcpdump:", "Netstat", "CRC", "Distance Vector Routing:"
+      const isHeading =
+        line.length >= 2 &&
+        line.length <= 55 &&
+        !line.endsWith(".") &&
+        !line.endsWith(";") &&
+        !/^(import |public |private |int |void |string |for |while |if |else |return |system\.)/i.test(line) &&
+        (/^[A-Z][A-Za-z0-9\s\-/()]+:?$/.test(line) || line.endsWith(":"));
+
+      if (isHeading && !/^(AIM|DATE|EX\.NO|OUTPUT|RESULT|PRE-LAB|PRE-LAB DISCUSSION|ALGORITHM|PROGRAM):?$/i.test(line)) {
+        flush();
+        currentHeading = line.replace(/:$/, "").trim();
+        continue;
+      }
+      if (/^(PRE-LAB DISCUSSION|AIM|DATE|EX\.NO|OUTPUT|RESULT|ALGORITHM|PROGRAM):?$/i.test(line)) {
+        flush();
+        currentHeading = "";
+        continue;
+      }
+
+      if (isBoilerplateOrCode(line)) {
+        flush();
+        continue;
+      }
+
+      buffer.push(line);
+      if (buffer.join(" ").length >= 340) {
+        flush();
+      }
+    }
+    flush();
+  }
+
+  return passages;
+}
+
+function buildDocuments({ lesson = null, summary = null, faqs = [], quiz = null } = {}) {
+  const docs = [];
+
+  for (const faq of Array.isArray(faqs) ? faqs : []) {
+    if (!faq?.question || !faq?.answer) continue;
+    docs.push({
+      origin: "Cached FAQ",
+      heading: faq.question,
+      text: faq.answer,
+      example: faq.example || "",
+      check_question: `Can you explain "${faq.question}" in your own words?`,
+      searchText: `${faq.question} ${faq.question} ${faq.answer}`,
+      sourcePriority: 1.35,
+    });
+  }
+
+  for (const q of Array.isArray(quiz?.questions) ? quiz.questions : []) {
+    if (!q?.question || !q?.explanation) continue;
+    const correctOpt =
+      Array.isArray(q.options) && q.options[q.correct_index] != null
+        ? String(q.options[q.correct_index])
+        : "";
+    docs.push({
+      origin: "Quiz Explanation",
+      heading: q.topic || q.question,
+      text: q.explanation,
+      example: correctOpt ? `Key answer: ${correctOpt}` : "",
+      check_question: q.question,
+      searchText: `${q.topic || ""} ${q.question} ${q.explanation} ${correctOpt}`,
+      sourcePriority: 1.2,
+    });
+  }
+
+  if (summary?.main_points && Array.isArray(summary.main_points)) {
+    for (const pt of summary.main_points) {
+      if (!pt) continue;
+      docs.push({
+        origin: "Lesson Summary",
+        heading: "",
+        text: pt,
+        example: "",
+        check_question: "",
+        searchText: pt,
+        sourcePriority: 0.9,
+      });
+    }
+  }
+
+  if (summary?.summary) {
+    const sentences = String(summary.summary)
+      .split(/(?<=[.!?])\s+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 20);
+    for (const s of sentences) {
+      docs.push({
+        origin: "Lesson Summary",
+        heading: "",
+        text: s,
+        example: "",
+        check_question: "",
+        searchText: s,
+        sourcePriority: 0.85,
+      });
+    }
+  }
+
+  docs.push(...buildNotePassages(lesson));
+  return docs;
+}
+
+function buildBm25Index(docs) {
+  const tokenizedDocs = docs.map((doc) => {
+    const tokens = stemTokens(tokenize(doc.searchText));
+    const tf = new Map();
+    for (const tok of tokens) {
+      tf.set(tok, (tf.get(tok) || 0) + 1);
+    }
+    const headingNorm = normalizeText(doc.heading || "");
+    const textNorm = normalizeText(doc.text || "");
+    return { doc, tokens, tf, len: tokens.length, headingNorm, textNorm };
+  });
+
+  const N = tokenizedDocs.length || 1;
+  const avgLen =
+    tokenizedDocs.reduce((sum, d) => sum + d.len, 0) / N || 1;
+  const df = new Map();
+
+  for (const item of tokenizedDocs) {
+    for (const tok of item.tf.keys()) {
+      df.set(tok, (df.get(tok) || 0) + 1);
+    }
+  }
+
+  const idf = (tok) => {
+    const n = df.get(tok) || 0;
+    return Math.log(1 + (N - n + 0.5) / (n + 0.5));
+  };
+
+  return { tokenizedDocs, avgLen, idf, df };
+}
+
+function scoreDocBm25(index, item, queryRawTokens, queryStemTokens, rawQueryNorm) {
+  const k1 = 1.4;
+  const b = 0.6;
+  let score = 0;
+  let matchedCount = 0;
+  let matchedIdf = 0;
+  let totalIdf = 0;
+
+  for (let i = 0; i < queryStemTokens.length; i += 1) {
+    const stem = queryStemTokens[i];
+    const raw = queryRawTokens[i];
+    const termIdf = index.idf(stem);
+    totalIdf += termIdf;
+
+    const tf = item.tf.get(stem) || 0;
+    if (tf > 0) {
+      matchedCount += 1;
+      matchedIdf += termIdf;
+      const denom = tf + k1 * (1 - b + (b * item.len) / index.avgLen);
+      score += termIdf * ((tf * (k1 + 1)) / denom);
+
+      // Strong boost when the exact term appears in the section heading / FAQ title!
+      if (
+        item.headingNorm &&
+        new RegExp(`\\b${escapeRegex(raw)}\\b`).test(item.headingNorm)
+      ) {
+        score += termIdf * 2.4;
+      }
+
+      // Extra boost for definitional sentences like "Tcpdump is..." / "CRC stands for..."
+      if (
+        new RegExp(
+          `\\b${escapeRegex(raw)}\\b\\s+(is|are|refers|means|allows|checks|helps|sends|stands|uses|provides|works|computes|converts|defines)\\b`
+        ).test(item.textNorm)
+      ) {
+        score += termIdf * 1.4;
+      }
+    }
+  }
+
+  if (matchedCount === 0) {
+    return { score: 0, matchedCount: 0, coverage: 0, idfCoverage: 0 };
+  }
+
+  const coverage = matchedCount / queryStemTokens.length;
+  const idfCoverage = totalIdf > 0 ? matchedIdf / totalIdf : coverage;
+
+  // Boost exact multi-word phrase match inside the heading or passage.
+  if (queryRawTokens.length >= 2) {
+    const phrase = queryRawTokens.join(" ");
+    if (item.textNorm.includes(phrase) || item.headingNorm.includes(phrase)) {
+      score += 3.5;
+    }
+  }
+  if (rawQueryNorm.length >= 6 && item.headingNorm.includes(rawQueryNorm)) {
+    score += 4.0;
+  }
+
+  // Strongly penalize partial matches that miss the rare/important query term!
+  const finalScore = score * (0.45 + 0.55 * idfCoverage) * item.doc.sourcePriority;
+  return { score: finalScore, matchedCount, coverage, idfCoverage };
+}
+
+function buildSuggestions(faqs, quiz, summary) {
+  const suggestions = [];
+  for (const faq of (Array.isArray(faqs) ? faqs : []).slice(0, 3)) {
+    if (faq?.question) suggestions.push(faq.question);
+  }
+  for (const term of (Array.isArray(summary?.key_terms) ? summary.key_terms : []).slice(0, 3)) {
+    if (suggestions.length >= 5) break;
+    const candidate = `What is ${term}?`;
+    if (!suggestions.includes(candidate)) suggestions.push(candidate);
+  }
+  for (const q of (Array.isArray(quiz?.questions) ? quiz.questions : []).slice(0, 2)) {
+    if (suggestions.length >= 5) break;
+    if (q?.question && !suggestions.includes(q.question)) {
+      suggestions.push(q.question);
+    }
+  }
+  return suggestions.slice(0, 4);
+}
+
+function searchBest(index, queryText) {
+  const rawNorm = normalizeText(queryText);
+  const rawTokens = uniqueTokens(tokenize(queryText));
+  const stemmed = stemTokens(rawTokens);
+  if (!stemmed.length) return [];
+
+  return index.tokenizedDocs
+    .map((item) => ({
+      item,
+      ...scoreDocBm25(index, item, rawTokens, stemmed, rawNorm),
+    }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+}
+
+function isConfidentMatch(best, totalQueryTerms) {
+  if (!best || best.matchedCount === 0) return false;
+  if (totalQueryTerms === 1) {
+    return best.score >= 1.6;
+  }
+  // For multi-word queries, require matching at least half the weighted meaning (idfCoverage >= 0.48)
+  // OR matching >= 2 distinct terms with a strong score.
+  if (best.idfCoverage >= 0.48 && best.score >= 1.8) return true;
+  if (best.matchedCount >= 2 && best.score >= 2.6) return true;
+  return false;
 }
 
 /**
- * Answer a student's doubt 100% offline using cached FAQ, summary, and lesson chunks.
+ * Answer a student's doubt 100% offline using BM25/IDF retrieval over cached
+ * FAQs, quiz explanations, summary points, and structured lesson notes.
  */
 export function answerDoubtOffline(
   question,
-  { lesson = null, summary = null, faqs = [] } = {},
+  { lesson = null, summary = null, faqs = [], quiz = null } = {},
   level = "normal"
 ) {
   const qText = String(question || "").trim();
-  const queryTokens = tokenize(qText);
-  const faqItems = Array.isArray(faqs) ? faqs : [];
+  const docs = buildDocuments({ lesson, summary, faqs, quiz });
+  const suggestedQuestions = buildSuggestions(faqs, quiz, summary);
 
-  // 1. Check cached FAQs first (highest quality curated answers).
-  let bestFaq = null;
-  let bestFaqScore = 0;
-  for (const faq of faqItems) {
-    const score =
-      overlapScore(queryTokens, qText, faq.question) * 1.6 +
-      overlapScore(queryTokens, qText, faq.answer) * 0.7;
-    if (score > bestFaqScore) {
-      bestFaqScore = score;
-      bestFaq = faq;
-    }
-  }
-
-  if (bestFaq && bestFaqScore >= 2) {
-    const explanation =
-      level === "simpler"
-        ? simplifySentence(bestFaq.answer)
-        : bestFaq.answer;
+  if (docs.length === 0) {
     return {
       source: "offline_local",
-      matched_from: "Cached FAQ",
-      explanation,
-      example: bestFaq.example || "Review the matching section in the lesson summary.",
-      check_question: `Can you explain "${bestFaq.question}" in your own words?`,
-      level,
-    };
-  }
-
-  // 2. Search cached lesson sentences + summary main points.
-  const candidateSentences = [];
-  if (summary?.main_points && Array.isArray(summary.main_points)) {
-    for (const pt of summary.main_points) {
-      candidateSentences.push({ text: pt, origin: "Lesson Summary" });
-    }
-  }
-  if (summary?.summary) {
-    for (const s of splitIntoSentences(summary.summary)) {
-      candidateSentences.push({ text: s, origin: "Lesson Summary" });
-    }
-  }
-  if (lesson?.chunks && Array.isArray(lesson.chunks)) {
-    for (const chunk of lesson.chunks) {
-      for (const s of splitIntoSentences(chunk)) {
-        candidateSentences.push({ text: s, origin: "Lesson Notes" });
-      }
-    }
-  } else if (lesson?.content) {
-    for (const s of splitIntoSentences(lesson.content)) {
-      candidateSentences.push({ text: s, origin: "Lesson Notes" });
-    }
-  }
-
-  const scored = candidateSentences
-    .map((item) => ({
-      ...item,
-      score: overlapScore(queryTokens, qText, item.text),
-    }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => b.score - a.score);
-
-  if (scored.length > 0) {
-    const topCount = level === "simpler" ? 1 : Math.min(2, scored.length);
-    const chosen = [];
-    for (const item of scored) {
-      if (!chosen.some((c) => c.text === item.text)) {
-        chosen.push(item);
-      }
-      if (chosen.length >= topCount) break;
-    }
-
-    const combinedExplanation = chosen.map((c) => c.text).join(" ");
-    const exampleCandidate = scored.find(
-      (item) =>
-        /example|such as|like|for instance|e\.g\./i.test(item.text) &&
-        !chosen.some((c) => c.text === item.text)
-    );
-    const keyTerms = Array.isArray(summary?.key_terms) ? summary.key_terms : [];
-    const matchedTerm = keyTerms.find((term) =>
-      qText.toLowerCase().includes(String(term).toLowerCase())
-    );
-
-    return {
-      source: "offline_local",
-      matched_from: chosen[0].origin,
+      matched_from: "Not Saved Offline",
+      not_found: true,
       explanation:
-        level === "simpler"
-          ? simplifySentence(combinedExplanation)
-          : combinedExplanation,
-      example: exampleCandidate
-        ? exampleCandidate.text
-        : matchedTerm
-        ? `Look at the key term "${matchedTerm}" in this lesson summary.`
-        : "Read the related bullet in the 5 Main Points section above.",
-      check_question:
-        queryTokens.length > 0
-          ? `What is the main idea about "${queryTokens.slice(0, 2).join(" ")}" in this lesson?`
-          : "What is one key idea you just read?",
+        "This lesson's notes are not saved on your device yet. Connect to the internet briefly and tap 'Save for Offline' so PocketGuru can answer doubts without internet.",
+      example: "",
+      check_question: "",
+      suggested_questions: [],
       level,
     };
   }
 
-  // 3. Honest fallback when offline and no keyword matched.
-  const fallbackSummary = summary?.summary
-    ? simplifySentence(summary.summary)
-    : lesson?.preview
-    ? simplifySentence(lesson.preview)
-    : "Save this lesson while online so PocketGuru can search its full notes offline.";
+  const index = buildBm25Index(docs);
 
+  // Special handling for comparison questions: "difference between X and Y" / "X vs Y"
+  const compareMatch = qText.match(
+    /(?:difference(?:s)?\s+between|compare)\s+(.+?)\s+(?:and|vs\.?|versus)\s+(.+?)[?.!]*$/i
+  ) || qText.match(/^(.+?)\s+(?:vs\.?|versus)\s+(.+?)[?.!]*$/i);
+
+  if (compareMatch) {
+    const termA = compareMatch[1].trim();
+    const termB = compareMatch[2].trim();
+    const bestA = searchBest(index, termA)[0];
+    const bestB = searchBest(index, termB)[0];
+
+    const tokensA = uniqueTokens(tokenize(termA)).length || 1;
+    const tokensB = uniqueTokens(tokenize(termB)).length || 1;
+
+    if (isConfidentMatch(bestA, tokensA) && isConfidentMatch(bestB, tokensB)) {
+      const textA =
+        level === "simpler"
+          ? simplifySentence(bestA.item.doc.text)
+          : bestA.item.doc.text;
+      const textB =
+        level === "simpler"
+          ? simplifySentence(bestB.item.doc.text)
+          : bestB.item.doc.text;
+
+      return {
+        source: "offline_local",
+        matched_from: "Comparison · Saved Notes",
+        explanation: `${termA}: ${textA}\n\n${termB}: ${textB}`,
+        example: bestA.item.doc.example || bestB.item.doc.example || "",
+        check_question: `What is one key difference between ${termA} and ${termB}?`,
+        suggested_questions: suggestedQuestions,
+        level,
+      };
+    }
+  }
+
+  const rawTokens = uniqueTokens(tokenize(qText));
+  const results = searchBest(index, qText);
+  const best = results[0];
+
+  if (isConfidentMatch(best, rawTokens.length)) {
+    const chosen = best.item.doc;
+    let explanation = chosen.text;
+
+    // For normal mode from Lesson Notes, append a second distinct sentence only if it's strongly relevant.
+    if (level === "normal" && chosen.origin === "Lesson Notes" && results.length > 1) {
+      const runnerUp = results[1];
+      if (
+        runnerUp.item.doc.text !== chosen.text &&
+        runnerUp.item.doc.heading === chosen.heading &&
+        runnerUp.idfCoverage >= 0.45 &&
+        runnerUp.score >= best.score * 0.65 &&
+        explanation.length < 280
+      ) {
+        explanation = `${explanation} ${runnerUp.item.doc.text}`;
+      }
+    }
+
+    if (level === "simpler") {
+      explanation = simplifySentence(explanation);
+    }
+
+    const prefix =
+      chosen.origin === "Lesson Notes" &&
+      chosen.heading &&
+      !explanation.toLowerCase().startsWith(chosen.heading.toLowerCase())
+        ? `${chosen.heading}: `
+        : "";
+
+    return {
+      source: "offline_local",
+      matched_from: chosen.origin,
+      explanation: `${prefix}${explanation}`,
+      example: chosen.example || "",
+      check_question:
+        chosen.check_question ||
+        (chosen.heading
+          ? `Can you explain "${chosen.heading}" in your own words?`
+          : "Can you summarize this point in one sentence?"),
+      suggested_questions: [],
+      level,
+    };
+  }
+
+  // Honest low-confidence fallback — never return an unrelated paragraph!
   return {
     source: "offline_local",
-    matched_from: "Offline Overview",
-    explanation: `I'm currently offline and couldn't find an exact match for that question in the saved notes. Here is a quick reminder from this lesson: ${fallbackSummary}`,
-    example: faqItems[0]
-      ? `Try checking the FAQ: "${faqItems[0].question}"`
-      : "Your question is saved in the sync queue and will get a full AI answer when you're back online.",
-    check_question: "Which part of the summary feels most confusing?",
+    matched_from: "Not Found Offline",
+    not_found: true,
+    explanation: `I couldn't find a direct answer for "${qText}" in this lesson's saved notes while offline. Your question is queued and will get a full AI answer once you're back online.`,
+    example: "",
+    check_question: "",
+    suggested_questions: suggestedQuestions,
     level,
   };
 }

@@ -320,6 +320,29 @@ describe("PocketGuru Offline PWA Engine", () => {
     expect(noteMatch.source).toBe("offline_local");
     expect(noteMatch.explanation.toLowerCase()).toContain("chlorophyll");
 
+    // Out-of-lesson unrelated question must return honest not_found + suggestions (no irrelevant guess!)
+    const unrelated = answerDoubtOffline("Who won the cricket match yesterday?", context, "normal");
+    expect(unrelated.not_found).toBe(true);
+    expect(unrelated.suggested_questions.length).toBeGreaterThan(0);
+
+    // Code/build output lines must be ignored in favor of real explanations
+    const noisyContext = {
+      lesson: {
+        chunks: [
+          "BUILD SUCCESSFUL (total time: 1 minute 34 seconds)\nDatagramPacket sendPacket =\nUDP:\nUser Datagram Protocol (UDP) is a connectionless transport protocol that sends datagrams without guaranteeing delivery.",
+          "TCP:\nTransmission Control Protocol (TCP) is a reliable, connection-oriented protocol with error-checking and recovery.",
+        ],
+      },
+      summary: null,
+      faqs: [],
+      quiz: null,
+    };
+    const cmp = answerDoubtOffline("Difference between TCP and UDP", noisyContext, "normal");
+    expect(cmp.not_found).toBeFalsy();
+    expect(cmp.explanation).toContain("connection-oriented");
+    expect(cmp.explanation).toContain("connectionless");
+    expect(cmp.explanation).not.toContain("DatagramPacket");
+
     // Verify askDoubt returns an instant offline answer AND queues sync
     const nav = { onLine: false };
     vi.stubGlobal("navigator", nav);

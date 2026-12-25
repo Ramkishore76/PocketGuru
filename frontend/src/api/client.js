@@ -562,11 +562,12 @@ export async function sendDoubtRemote(lessonId, question, level = "normal") {
 }
 
 async function buildOfflineDoubtResponse(lessonId, question, level) {
-  const [lesson, shortSummary, detailedSummary, faqRecord] = await Promise.all([
+  const [lesson, shortSummary, detailedSummary, faqRecord, quiz] = await Promise.all([
     getLessonLocal(lessonId).catch(() => null),
     getSummaryLocal(lessonId, "short").catch(() => null),
     getSummaryLocal(lessonId, "detailed").catch(() => null),
     getFaqLocal(lessonId).catch(() => null),
+    getLatestQuizForLessonLocal(lessonId).catch(() => null),
   ]);
 
   const localAnswer = answerDoubtOffline(
@@ -575,6 +576,7 @@ async function buildOfflineDoubtResponse(lessonId, question, level) {
       lesson,
       summary: detailedSummary || shortSummary,
       faqs: faqRecord?.faqs || [],
+      quiz,
     },
     level
   );
@@ -587,8 +589,9 @@ async function buildOfflineDoubtResponse(lessonId, question, level) {
     question,
     level,
     ...localAnswer,
-    message:
-      "Answered offline from saved lesson notes. Your question is queued to sync for a full AI answer when online.",
+    message: localAnswer.not_found
+      ? "Queued for a full AI answer when you're back online."
+      : "Answered offline from saved lesson notes. Queued to sync for a full AI answer when online.",
   };
 }
 

@@ -148,7 +148,9 @@ export default function DoubtChat({ lesson, onBack }) {
 
           <div style={{ marginTop: "10px" }}>
             {item.explanation && (
-              <p className="summary-text">{item.explanation}</p>
+              <p className="summary-text" style={{ whiteSpace: "pre-line" }}>
+                {item.explanation}
+              </p>
             )}
             {item.example && (
               <p className="helper-text" style={{ marginTop: "8px" }}>
@@ -160,12 +162,35 @@ export default function DoubtChat({ lesson, onBack }) {
                 <strong>Quick Check:</strong> {item.check_question}
               </p>
             )}
+            {Array.isArray(item.suggested_questions) &&
+              item.suggested_questions.length > 0 &&
+              item.not_found && (
+                <div style={{ marginTop: "10px" }}>
+                  <p className="helper-text" style={{ marginBottom: "6px" }}>
+                    <strong>Try asking from this saved lesson:</strong>
+                  </p>
+                  <div className="chips-wrap">
+                    {item.suggested_questions.map((sq) => (
+                      <button
+                        key={sq}
+                        type="button"
+                        className="term-chip"
+                        style={{ border: "none", cursor: "pointer" }}
+                        disabled={loading}
+                        onClick={() => handleAsk(null, level, sq)}
+                      >
+                        {sq}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             {item.queued && item.message && (
               <p className="helper-text" style={{ marginTop: "8px" }}>
                 {item.message}
               </p>
             )}
-            {item.level === "normal" && (
+            {item.level === "normal" && !item.not_found && (
               <button
                 type="button"
                 className="secondary-btn small-btn"
