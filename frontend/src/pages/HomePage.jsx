@@ -403,28 +403,6 @@ export default function HomePage({
           </div>
         </div>
       </section>
-
-      {/* Call to Action */}
-      <section className="ed-cta-section">
-        <div className="ed-container">
-          <div className="ed-cta-card">
-            <div className="ed-cta-orb ed-cta-orb-1" aria-hidden="true" />
-            <div className="ed-cta-orb ed-cta-orb-2" aria-hidden="true" />
-            <h2 className="ed-cta-title">Your Learning Journey Starts Here!</h2>
-            <p className="ed-cta-desc">
-              Sign in or create your free student account to access uploaded
-              courses, practice quizzes, and saved study history.
-            </p>
-            <button
-              type="button"
-              className="ed-btn ed-btn-white ed-btn-lg"
-              onClick={onSignUpFree}
-            >
-              Get Started for Free
-            </button>
-          </div>
-        </div>
-      </section>
     </div>
   );
 }
