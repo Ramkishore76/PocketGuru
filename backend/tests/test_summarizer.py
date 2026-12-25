@@ -121,8 +121,8 @@ def test_long_lesson_summarizes_each_chunk_then_merges(
     )
     monkeypatch.setattr("services.summarizer.ask_json", mock_ask_json)
 
-    huge_chunk_1 = "Photosynthesis converts sunlight into chemical energy. " * 200
-    huge_chunk_2 = "Respiration breaks down glucose to release ATP energy. " * 200
+    huge_chunk_1 = "Photosynthesis converts sunlight into chemical energy. " * 1500
+    huge_chunk_2 = "Respiration breaks down glucose to release ATP energy. " * 1500
     result = summarize_chunks([huge_chunk_1, huge_chunk_2], length="short")
     assert mock_ask_json.call_count == 3
     assert result["summary"].startswith("(merged)")

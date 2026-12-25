@@ -16,9 +16,11 @@ LENGTH_WORD_LIMITS: dict[str, int] = {
     "detailed": 360,
 }
 
-# Gemini Flash handles large inputs in a single request much faster than N+1 serial calls.
-FAST_SINGLE_PASS_CHARS = 18000
+# Gemini Flash has a 1M-token context window, so sending the whole lesson in 1 pass
+# avoids 20+ parallel calls, 429 rate limits, and 60s serverless timeouts.
+FAST_SINGLE_PASS_CHARS = 150000
 PARALLEL_CHUNK_WORKERS = 4
+MAX_MEGA_CHUNKS = 4
 
 DETAILED_FORMAT_RULES = (
     '- Format "summary" strictly as TOPIC STANZAS separated by a single blank line (\\n\\n).\n'
@@ -163,12 +165,17 @@ def summarize_chunks(chunks: list[str], length: str = "short") -> dict[str, Any]
         raw = ask_json(prompt, schema=SummaryLLMOutput)
         return _normalize_summary_payload(raw, target_words, length=length)
 
-    # Only very large multi-chunk lessons (>18k chars) use map-reduce, executed in parallel.
-    total = len(chunks)
+    # Only massive lessons (>150k chars) use map-reduce, grouped into at most 4 mega-chunks.
+    chunk_size = max(1, (len(chunks) + MAX_MEGA_CHUNKS - 1) // MAX_MEGA_CHUNKS)
+    mega_chunks = [
+        "\n\n".join(chunks[i : i + chunk_size])
+        for i in range(0, len(chunks), chunk_size)
+    ]
+    total = len(mega_chunks)
     with ThreadPoolExecutor(max_workers=min(PARALLEL_CHUNK_WORKERS, total)) as executor:
         futures = [
             executor.submit(_summarize_single_chunk, idx, total, chunk)
-            for idx, chunk in enumerate(chunks, start=1)
+            for idx, chunk in enumerate(mega_chunks, start=1)
         ]
         chunk_summaries = [future.result() for future in futures]
 
