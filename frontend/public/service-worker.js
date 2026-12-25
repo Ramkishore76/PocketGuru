@@ -1,7 +1,7 @@
 // Service worker for PocketGuru offline-first PWA caching and background sync.
 
-const APP_SHELL_CACHE = "pocketguru-shell-v7";
-const API_CACHE = "pocketguru-api-v7";
+const APP_SHELL_CACHE = "pocketguru-shell-v8";
+const API_CACHE = "pocketguru-api-v8";
 
 const APP_SHELL_ASSETS = [
   "/",
@@ -128,6 +128,23 @@ async function cacheFirstShell(request) {
   }
 }
 
+async function networkFirstNavigate(request) {
+  const cache = await caches.open(APP_SHELL_CACHE);
+  try {
+    const response = await fetch(request);
+    if (response && response.ok) {
+      await cache.put("/index.html", response.clone());
+    }
+    return response;
+  } catch {
+    return (
+      (await cache.match("/index.html")) ||
+      (await cache.match(request)) ||
+      new Response("Offline", { status: 503 })
+    );
+  }
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -142,6 +159,12 @@ self.addEventListener("fetch", (event) => {
 
   if (isCacheableApiRequest(request, url)) {
     event.respondWith(networkFirstApi(request, url));
+    return;
+  }
+
+  // Always fetch fresh HTML on page navigation so deploys update immediately.
+  if (request.mode === "navigate" && url.origin === self.location.origin) {
+    event.respondWith(networkFirstNavigate(request));
     return;
   }
 

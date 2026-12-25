@@ -18,6 +18,7 @@ import Summary from "./pages/Summary";
 import UpdaterLogin from "./pages/UpdaterLogin";
 import UploadLesson from "./pages/UploadLesson";
 import UploadStatus from "./pages/UploadStatus";
+import UpdaterHome from "./pages/UpdaterHome";
 
 function getInitialRoute() {
   if (typeof window === "undefined") return "home";
@@ -477,12 +478,20 @@ export default function App() {
               )}
 
               {(view === "lessons" ||
-                (!isHistoryView && !isStatusView && !selectedLesson)) && (
-                <UploadLesson
-                  role={authUser.role}
-                  onLessonReady={openLessonSummary}
-                />
-              )}
+                (!isHistoryView && !isStatusView && !selectedLesson)) &&
+                (isUpdater ? (
+                  <UpdaterHome
+                    updaterName={authUser.full_name}
+                    onLessonReady={openLessonSummary}
+                    onOpenStatus={() => selectUpdaterView("status")}
+                    onOpenHistory={() => selectUpdaterView("history")}
+                  />
+                ) : (
+                  <UploadLesson
+                    role={authUser.role}
+                    onLessonReady={openLessonSummary}
+                  />
+                ))}
             </>
           ) : null}
         </main>

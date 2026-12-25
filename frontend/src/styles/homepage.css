@@ -1084,7 +1084,200 @@
 }
 
 .updater-container {
-  max-width: 780px;
+  max-width: 1140px;
+}
+
+/* Lesson Updater Home Dashboard */
+.upd-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.upd-hero {
+  background: linear-gradient(135deg, #0f766e 0%, #2563eb 58%, #6d28d9 100%);
+  color: #ffffff;
+  border-radius: 22px;
+  padding: 32px 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  box-shadow: 0 20px 44px rgba(15, 118, 110, 0.22);
+}
+
+.upd-hero-content {
+  max-width: 600px;
+}
+
+.upd-eyebrow {
+  display: inline-block;
+  font-size: 0.76rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.2);
+  padding: 5px 12px;
+  border-radius: 999px;
+  margin-bottom: 10px;
+}
+
+.upd-hero-title {
+  font-family: "Poppins", sans-serif;
+  font-size: clamp(1.55rem, 2.8vw, 2.15rem);
+  font-weight: 700;
+  margin: 0 0 8px;
+}
+
+.upd-hero-sub {
+  font-size: 0.96rem;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.9);
+  margin: 0;
+}
+
+.upd-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.upd-hero-outline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: "Inter", sans-serif;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 10px 18px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+
+.upd-hero-outline-btn:hover {
+  background: rgba(255, 255, 255, 0.24);
+  transform: translateY(-1px);
+}
+
+.upd-module-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+
+.upd-module-card {
+  text-align: left;
+  background: #ffffff;
+  border: 1.5px solid #e5e7f5;
+  border-radius: 18px;
+  padding: 22px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.04);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.upd-module-card:hover {
+  transform: translateY(-4px);
+  border-color: #99f6e4;
+  box-shadow: 0 16px 32px rgba(15, 118, 110, 0.12);
+}
+
+.upd-module-card h3 {
+  font-family: "Poppins", sans-serif;
+  font-size: 1.04rem;
+  font-weight: 600;
+  color: #0f172a;
+  margin: 0;
+}
+
+.upd-module-card p {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: #64748b;
+  margin: 0;
+  flex: 1;
+}
+
+.upd-module-meta {
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: #0f766e;
+  margin-top: 4px;
+}
+
+.upd-workspace-grid {
+  display: grid;
+  grid-template-columns: 0.92fr 1.08fr;
+  gap: 20px;
+  align-items: start;
+}
+
+.upd-panel {
+  margin-bottom: 0;
+}
+
+.upd-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 8px 12px;
+  background: var(--surface-muted);
+  margin-bottom: 14px;
+  color: #64748b;
+}
+
+.upd-search-wrap input {
+  border: none;
+  outline: none;
+  background: transparent;
+  width: 100%;
+  font-family: "Inter", sans-serif;
+  font-size: 0.92rem;
+  color: var(--text);
+}
+
+.upd-lesson-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 560px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.upd-lesson-item {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  background: var(--surface-muted);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.upd-lesson-item:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.08);
+}
+
+@media (max-width: 960px) {
+  .upd-module-grid,
+  .upd-workspace-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .upd-hero {
+    padding: 24px 20px;
+  }
 }
 
 .updater-top-nav {
